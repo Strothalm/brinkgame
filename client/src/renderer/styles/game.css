@@ -238,3 +238,12 @@
 .snd-playing .snd-bars i:nth-child(5) { animation-delay: -0.6s; }
 @keyframes snd-bar { 0%, 100% { height: 25%; } 50% { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .snd-playing .snd-bars i { animation: none; height: 70%; } }
+
+/* ---------- Der Dümmste fliegt ---------- */
+.ranking li.out { opacity: 0.78; border-left-color: var(--line2); }
+.rank-out { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bad); border: var(--bw) solid var(--bad); border-radius: 2rem; padding: 0.1em 0.6em; }
+.pod.out { opacity: 0.5; filter: grayscale(0.85); }
+.pod-out { font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bad); }
+.elim-tag { border-color: var(--warn); color: var(--warn); }
+.out-note { color: var(--bad); }
+.interlude.elim h2 { max-width: 22ch; }

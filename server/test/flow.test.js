@@ -469,3 +469,213 @@ test('chooser answers: no stealing when rebuzz is off, and the manual release st
   await sleep(30);
   assert.notEqual(mod.game.chooser, ent, 'the turn moved on');
 });
+
+// ---------- Der Dümmste fliegt ----------
+
+const ELIM = { rounds: 1, cols: 3, dailyDoubles: false, final: true, buzzMode: 'instant', buzzTime: 0, answerMode: 'chooser', rebuzz: false, elimination: true, elimEvery: 3 };
+
+/** Plays one clue: the chooser answers, the moderator judges, then "next". */
+async function playClue(mod, chooserClient, cell, correct) {
+  assert.equal((await chooserClient.do('pick', { c: cell[0], r: cell[1] })).ok, true);
+  await sleep(40);
+  assert.equal(mod.game.phase, 'answering');
+  assert.equal((await mod.do('judge', { correct })).ok, true);
+  await sleep(30);
+  if (mod.game.phase === 'buzz_open') {
+    // stealing is allowed: nobody steals here, the moderator closes the clue
+    assert.equal((await mod.do('reveal')).ok, true);
+    await sleep(30);
+  }
+  assert.equal(mod.game.phase, 'reveal');
+  assert.equal((await mod.do('next')).ok, true);
+  await sleep(30);
+}
+
+/** Anna +100, Ben -200, Cem -100: after three clues Ben is the dumbest and leaves. */
+async function toFirstElimination(t, settings = {}) {
+  const env = await setup(t, { ...ELIM, ...settings });
+  const { mod, a, b, c } = env;
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.deepEqual(mod.state.lobby.entities.map((e) => e.id), [`p_${a.id}`, `p_${b.id}`, `p_${c.id}`]);
+  await mod.do('setChooser', { ent: `p_${a.id}` });
+  await sleep(20);
+  await playClue(mod, a, [0, 0], true); // Anna +100
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.chooser, `p_${b.id}`);
+  await playClue(mod, b, [0, 1], false); // Ben -200
+  await playClue(mod, c, [1, 0], false); // Cem -100
+  return env;
+}
+
+test('elimination: the entity with the fewest points leaves, the game goes on without it', async (t) => {
+  const { mod, a, b, c } = await toFirstElimination(t);
+  const ben = `p_${b.id}`;
+  assert.equal(mod.game.phase, 'elim', 'after three clues somebody has to go');
+  assert.deepEqual(mod.game.elim.out, [ben]);
+  assert.equal(mod.game.elim.last.victim, ben);
+  assert.equal(mod.game.hasFinal, false, 'no final in this mode');
+  assert.deepEqual([mod.game.scores[`p_${a.id}`], mod.game.scores[ben], mod.game.scores[`p_${c.id}`]], [100, -200, -100]);
+  // everybody sees the same, the answer of the next clue is still hidden
+  assert.equal(a.game.phase, 'elim');
+  assert.equal(b.game.elim.out.includes(ben), true);
+
+  // only the moderator moves on
+  assert.equal((await a.do('next')).error, 'role');
+  assert.equal((await mod.do('next')).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.elim.last, null);
+  assert.equal(mod.game.chooser, `p_${a.id}`, 'the rotation goes on with Anna');
+
+  // Ben may neither pick nor be chosen by the moderator
+  assert.equal((await b.do('pick', { c: 2, r: 0 })).error, 'not_chooser');
+  assert.equal((await mod.do('setChooser', { ent: ben })).error, 'entity');
+
+  // Anna and Cem alternate, Ben is skipped
+  await playClue(mod, a, [1, 1], false); // Anna -100 (200)
+  assert.equal(mod.game.chooser, `p_${c.id}`, 'Ben is skipped in the rotation');
+  await playClue(mod, c, [2, 0], true); // Cem +100
+  assert.equal(mod.game.chooser, `p_${a.id}`);
+  assert.equal(mod.game.phase, 'board');
+  await playClue(mod, a, [2, 1], false); // Anna -200 -> -300... wait: 100 - 200 - 200 = -300
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal(mod.game.elim.last.victim, `p_${a.id}`, 'Anna has the fewest points now');
+  assert.deepEqual(mod.game.elim.out, [ben, `p_${a.id}`]);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'ended', 'one entity is left, so the game is over');
+  assert.equal(mod.game.elim.out.length, 2);
+});
+
+test('elimination: nobody who is out can buzz, not even to steal', async (t) => {
+  const { mod, a, b, c } = await toFirstElimination(t, { rebuzz: true });
+  await mod.do('next');
+  await sleep(30);
+  // Anna answers wrong, the others may steal, but Ben is out
+  assert.equal((await a.do('pick', { c: 1, r: 1 })).ok, true);
+  await sleep(40);
+  await mod.do('judge', { correct: false });
+  await sleep(30);
+  assert.equal(mod.game.phase, 'buzz_open');
+  assert.equal((await b.do('buzz')).error, 'eliminated');
+  assert.equal((await c.do('buzz')).ok, true);
+  await sleep(150);
+  assert.equal(mod.game.cur.buzzer, c.id);
+});
+
+test('elimination: equal points and equal answers mean nobody leaves, one more clue decides', async (t) => {
+  const env = await setup(t, ELIM);
+  const { mod, a, b, c } = env;
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  await mod.do('setChooser', { ent: `p_${a.id}` });
+  await sleep(20);
+  await playClue(mod, a, [0, 0], true);
+  await playClue(mod, b, [0, 1], true);
+  // the last clue of the block: everybody has exactly one right answer, but different points
+  await playClue(mod, c, [1, 0], true);
+  // Anna 100, Ben 200, Cem 100: Anna and Cem are level on points and answers -> nobody leaves
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal(mod.game.elim.last.victim, null);
+  assert.deepEqual([...mod.game.elim.last.tie].sort(), [`p_${a.id}`, `p_${c.id}`].sort());
+  assert.deepEqual(mod.game.elim.out, []);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.elim.left, 1, 'the very next clue decides');
+  // Anna is up again: a wrong answer makes her the dumbest
+  assert.equal(mod.game.chooser, `p_${a.id}`);
+  await playClue(mod, a, [1, 1], false);
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal(mod.game.elim.last.victim, `p_${a.id}`);
+});
+
+test('elimination: undo takes an elimination back', async (t) => {
+  const { mod, b } = await toFirstElimination(t);
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal((await mod.do('undo')).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'reveal');
+  assert.deepEqual(mod.game.elim.out, []);
+  assert.equal(mod.game.elim.left, 1, 'two clues of the block are counted again');
+  // playing on brings the same result
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'elim');
+  assert.deepEqual(mod.game.elim.out, [`p_${b.id}`]);
+});
+
+test('elimination: a latecomer promoted to player only watches, and at least two are needed', async (t) => {
+  const { mod, a, b, c, app, code } = await toFirstElimination(t);
+  const d = new Client(mod.port, 'Dora');
+  await d.connect();
+  assert.equal((await d.req('lobby.join', { code })).ok, true);
+  await sleep(30);
+  assert.equal(mod.state.lobby.members.find((m) => m.id === d.id).role, 'spectator');
+  assert.equal((await mod.req('lobby.role', { id: d.id, role: 'player' })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.elim.out.includes(`p_${d.id}`), true, 'she is out from the start');
+  assert.equal((await d.do('buzz')).error, 'eliminated');
+  assert.equal(mod.game.elim.out.length, 2);
+
+  // a lobby with a single player cannot start the mode
+  const solo = new Client(mod.port, 'Mod2');
+  const lone = new Client(mod.port, 'Lena');
+  await solo.connect();
+  await lone.connect();
+  const created = await solo.req('lobby.create', { name: 'Zu klein', public: false, settings: ELIM });
+  assert.equal((await lone.req('lobby.join', { code: created.code })).ok, true);
+  await sleep(30);
+  assert.equal((await solo.req('game.start', { board: makeBoard() })).error, 'elim_min');
+  // the server only stops once every connection is closed
+  for (const cl of [d, solo, lone]) cl.close();
+  void app; void a; void c;
+});
+
+test('elimination: the automatic pace fits the number of clues and settings are checked', async (t) => {
+  const { mod } = await setup(t, { ...ELIM, elimEvery: 0, cols: 3 });
+  // settings are cleaned up: a number is capped, something that is not a boolean is ignored
+  assert.equal((await mod.req('lobby.settings', { settings: { elimEvery: 99, elimination: 'ja' } })).ok, true);
+  await sleep(30);
+  assert.equal(mod.state.lobby.settings.elimEvery, 10, '99 is capped at 10');
+  assert.equal(mod.state.lobby.settings.elimination, true, 'a text does not switch the mode off');
+  assert.equal((await mod.req('lobby.settings', { settings: { elimEvery: 0 } })).ok, true);
+  await mod.req('game.start', { board: makeBoard(1, 3) });
+  await sleep(30);
+  // 15 clues, 3 entities: floor(15 / 2) = 7, capped at 6
+  assert.equal(mod.game.elim.every, 6);
+  assert.equal(mod.game.elim.left, 6);
+});
+
+test('elimination: a daily double works and counts as a clue', async (t) => {
+  const { mod, a, b, c } = await setup(t, { ...ELIM, dailyDoubles: true, elimEvery: 2 });
+  const board = makeBoard();
+  await mod.req('game.start', { board });
+  await sleep(30);
+  // find the daily double the server placed (only the moderator sees it)
+  const dd = mod.game.board.flatMap((cat, ci) => cat.clues.map((k, ri) => ({ ci, ri, dd: k.dd }))).find((x) => x.dd);
+  assert.ok(dd, 'there is one daily double in a one round game');
+  await mod.do('setChooser', { ent: `p_${a.id}` });
+  await sleep(20);
+  assert.equal((await a.do('pick', { c: dd.ci, r: dd.ri })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'dd_wager');
+  assert.equal((await b.do('wager', { amount: 200 })).error, 'not_yours');
+  assert.equal((await a.do('wager', { amount: 200 })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'dd_answer');
+  await mod.do('judge', { correct: false });
+  await sleep(30);
+  assert.equal(mod.game.scores[`p_${a.id}`], -200);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board', 'the first clue of two is done');
+  assert.equal(mod.game.chooser, `p_${b.id}`);
+  // second clue: Ben answers right, so Anna (-200) has the fewest points and leaves
+  const other = mod.game.board.flatMap((cat, ci) => cat.clues.map((k, ri) => ({ ci, ri, used: k.used, dd: k.dd }))).find((x) => !x.used && !x.dd);
+  await playClue(mod, b, [other.ci, other.ri], true);
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal(mod.game.elim.last.victim, `p_${a.id}`);
+  void c;
+});

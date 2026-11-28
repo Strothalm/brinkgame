@@ -1,5 +1,5 @@
 // App logic that ties store, network, voice, packs and anti-cheat together.
-import { S, emit, toast, go, errorText, openModal, closeModal, DEFAULT_SETTINGS, isMod } from './store.js';
+import { S, emit, toast, go, errorText, openModal, closeModal, DEFAULT_SETTINGS, isMod, isOut } from './store.js';
 import { initStorage, load, save } from './storage.js';
 import * as net from './net.js';
 import * as rtc from './rtc.js';
@@ -15,7 +15,7 @@ const merge = (base, extra) => {
   return out;
 };
 
-export const RULE_KEYS = ['answerMode', 'mode', 'teamsLocked', 'maxPlayers', 'rounds', 'cols', 'dailyDoubles', 'final', 'negative', 'buzzMode', 'buzzTime', 'answerTime', 'finalTime', 'teamLockout', 'rebuzz', 'anticheat'];
+export const RULE_KEYS = ['answerMode', 'mode', 'teamsLocked', 'maxPlayers', 'rounds', 'cols', 'dailyDoubles', 'final', 'negative', 'buzzMode', 'buzzTime', 'answerTime', 'finalTime', 'teamLockout', 'rebuzz', 'anticheat', 'elimination', 'elimEvery'];
 
 /** The moderator's local lobby draft: which packs are selected and the generated board. */
 export const draft = { selection: {}, board: null };
@@ -362,6 +362,7 @@ net.on('state.applied', ({ prevGame }) => {
       else if (before === 'buzz_open') sfx.timeup();
       else sfx.wrong();
     } else if (g.phase === 'final_wager') sfx.dd();
+    else if (g.phase === 'elim') sfx.wrong();
     else if (g.phase === 'ended') sfx.win();
   }
   if (g && before === 'answering' && g.phase === 'buzz_open') sfx.wrong();
@@ -404,6 +405,7 @@ export function canBuzz() {
   if (g.phase !== 'buzz_open' && g.phase !== 'clue') return false;
   if (g.phase === 'clue' && g.cur?.turnEnt) return false;
   const ent = S.you.entity;
+  if (isOut(ent)) return false;
   return !(g.cur.lockedEnt.includes(ent) || g.cur.lockedPl.includes(S.you.id));
 }
 

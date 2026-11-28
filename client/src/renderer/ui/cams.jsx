@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { S, emit, openModal, isMod, member } from '../store.js';
+import { S, emit, openModal, isMod, isOut, member } from '../store.js';
 import * as rtc from '../rtc.js';
 import * as act from '../actions.js';
 import { Avatar, Btn, Icon, Modal, Slider, fmtScore, Field } from './common.jsx';
@@ -54,7 +54,7 @@ function EntityPod({ e }) {
   const score = g ? g.scores[e.id] ?? 0 : null;
   const mine = S.you?.entity === e.id;
   return (
-    <div class={`pod ${e.kind} ${chooser ? 'chooser' : ''} ${mine ? 'mine' : ''} ${g?.cur?.winnerEnt === e.id && g.phase === 'reveal' ? 'won' : ''}`} style={{ '--c': e.color }}>
+    <div class={`pod ${e.kind} ${chooser ? 'chooser' : ''} ${mine ? 'mine' : ''} ${isOut(e.id) ? 'out' : ''} ${g?.cur?.winnerEnt === e.id && g.phase === 'reveal' ? 'won' : ''}`} style={{ '--c': e.color }}>
       {e.kind === 'team' && <div class="pod-team">{e.name}</div>}
       <div class="pod-cams">
         {members.map((m) => <CamTile key={m.id} m={m} />)}
@@ -62,6 +62,7 @@ function EntityPod({ e }) {
       </div>
       {score !== null && <div class={`pod-score ${score < 0 ? 'neg' : ''}`}>{fmtScore(score)}</div>}
       {chooser && <div class="pod-turn">wählt</div>}
+      {isOut(e.id) && <div class="pod-out">raus</div>}
     </div>
   );
 }

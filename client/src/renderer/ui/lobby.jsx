@@ -284,6 +284,22 @@ function Rules({ readOnly }) {
       </div>
 
       <div class="rule-group">
+        <h3>Spielart</h3>
+        <Toggle
+          checked={s.elimination}
+          disabled={readOnly}
+          onChange={(v) => set({ elimination: v })}
+          label="Der Dümmste fliegt"
+          hint="Nach einigen Fragen scheidet das Team oder der Spieler mit den wenigsten Punkten aus und schaut nur noch zu. Wer übrig bleibt, gewinnt. Das Finale entfällt. Bei gleichen Punkten fliegt, wer weniger richtig geantwortet hat, sonst gibt es noch eine Frage."
+        />
+        {s.elimination && (
+          <Field label="Es fliegt jemand alle … Fragen" hint="Automatisch richtet sich nach der Zahl der Teilnehmer, damit das Board bis zum Schluss reicht.">
+            <Seg value={s.elimEvery} disabled={readOnly} onChange={(elimEvery) => set({ elimEvery })} options={[0, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: n === 0 ? 'Automatisch' : String(n) }))} />
+          </Field>
+        )}
+      </div>
+
+      <div class="rule-group">
         <h3>Fairness</h3>
         <Toggle
           checked={s.anticheat}
@@ -441,7 +457,8 @@ function Summary() {
     ['Modus', s.mode === 'mixed' ? 'Teams und Einzelspieler gemischt' : 'Jeder für sich'],
     ['Board', `${s.rounds} ${s.rounds === 1 ? 'Runde' : 'Runden'} mit ${s.cols} Kategorien`],
     ['Risiko-Felder', s.dailyDoubles ? 'an' : 'aus'],
-    ['Finale', s.final ? 'an' : 'aus'],
+    ['Finale', s.elimination ? 'entfällt' : s.final ? 'an' : 'aus'],
+    ['Der Dümmste fliegt', s.elimination ? `an, ${s.elimEvery ? `alle ${s.elimEvery} Fragen` : 'Takt automatisch'}` : 'aus'],
     ['Falsche Antwort', s.negative ? 'kostet Punkte' : 'kostet nichts'],
     ['Wer antwortet', s.answerMode === 'chooser' ? 'wer das Feld wählt' : 'wer zuerst buzzert'],
     ['Buzzer', { manual: 'gibt der Moderator frei', auto: 'öffnen nach Lesezeit', instant: 'sofort offen' }[s.buzzMode]],
@@ -470,6 +487,7 @@ export function LobbyView() {
   const chosen = Object.values(draft.selection).filter((x) => x.on).length;
   const acOpen = lobby.settings.anticheat ? players.filter((m) => m.ac === 'pending' || m.ac === 'declined') : [];
   const ended = S.game?.phase === 'ended';
+  const tooFew = lobby.settings.elimination && lobby.entities.length < 2;
   return (
     <div class="lobby">
       <People />
@@ -486,10 +504,10 @@ export function LobbyView() {
             </div>
             <footer class="panel-foot">
               <div class="start-note">
-                {!players.length ? 'Es fehlt noch mindestens ein Spieler.' : !chosen ? 'Wähle mindestens ein Paket.' : acOpen.length ? `Anti-Cheat: Zustimmung fehlt von ${acOpen.map((m) => m.name).join(', ')}.` : `${players.length} Spieler, ${lobby.entities.length} ${lobby.entities.length === 1 ? 'Wertung' : 'Wertungen'} auf dem Board.`}
+                {!players.length ? 'Es fehlt noch mindestens ein Spieler.' : tooFew ? 'Für „Der Dümmste fliegt“ braucht es mindestens zwei Spieler oder Teams.' : !chosen ? 'Wähle mindestens ein Paket.' : acOpen.length ? `Anti-Cheat: Zustimmung fehlt von ${acOpen.map((m) => m.name).join(', ')}.` : `${players.length} Spieler, ${lobby.entities.length} ${lobby.entities.length === 1 ? 'Wertung' : 'Wertungen'} auf dem Board.`}
               </div>
               <Btn icon="eye" disabled={!chosen} onClick={() => openModal({ type: 'preview' })}>Board ansehen</Btn>
-              <Btn kind="primary" size="lg" icon="play" disabled={!players.length || !chosen || acOpen.length > 0} onClick={act.startGame}>{ended ? 'Neue Runde starten' : 'Spiel starten'}</Btn>
+              <Btn kind="primary" size="lg" icon="play" disabled={!players.length || !chosen || acOpen.length > 0 || tooFew} onClick={act.startGame}>{ended ? 'Neue Runde starten' : 'Spiel starten'}</Btn>
             </footer>
           </>
         ) : (

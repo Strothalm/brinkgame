@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   teamLockout: true,
   rebuzz: true,
   anticheat: false,
+  elimination: false, // "Der Dümmste fliegt": nach einigen Fragen scheidet der Letzte aus
+  elimEvery: 0, // alle wie viele Fragen (0 = automatisch)
   duck: 20,
   packs: [],
 };
@@ -45,7 +47,7 @@ function sanitizeSettings(prev, patch) {
   if (!patch || typeof patch !== 'object') return s;
   if (patch.mode === 'mixed' || patch.mode === 'solo') s.mode = patch.mode;
   if (patch.answerMode === 'chooser' || patch.answerMode === 'buzzer') s.answerMode = patch.answerMode;
-  for (const key of ['teamsLocked', 'dailyDoubles', 'final', 'negative', 'teamLockout', 'rebuzz', 'anticheat']) {
+  for (const key of ['teamsLocked', 'dailyDoubles', 'final', 'negative', 'teamLockout', 'rebuzz', 'anticheat', 'elimination']) {
     if (typeof patch[key] === 'boolean') s[key] = patch[key];
   }
   if ('maxPlayers' in patch) s.maxPlayers = clampInt(patch.maxPlayers, 1, 20, 20);
@@ -55,6 +57,7 @@ function sanitizeSettings(prev, patch) {
   if ('buzzTime' in patch) s.buzzTime = clampInt(patch.buzzTime, 0, 120, 15);
   if ('answerTime' in patch) s.answerTime = clampInt(patch.answerTime, 0, 120, 0);
   if ('finalTime' in patch) s.finalTime = clampInt(patch.finalTime, 0, 300, 45);
+  if ('elimEvery' in patch) s.elimEvery = clampInt(patch.elimEvery, 0, 10, 0);
   if ('duck' in patch) s.duck = clampInt(patch.duck, 0, 100, 20);
   if (Array.isArray(patch.packs)) {
     s.packs = patch.packs.slice(0, 40).map((p) => ({
@@ -477,6 +480,7 @@ export class Lobby {
     if (actor.id !== this.modId) return err('forbidden');
     if (this.inGame()) return err('in_game');
     if (!this.players.length) return err('no_players');
+    if (this.settings.elimination && this.entities().length < 2) return err('elim_min');
     if (this.settings.anticheat) {
       const open = this.players.filter((m) => m.ac === 'pending' || m.ac === 'declined');
       if (open.length) return err('ac_pending', { names: open.map((m) => m.name) });

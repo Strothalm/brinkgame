@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { S, isMod, member, entity, entityOfPlayer, openModal } from '../store.js';
+import { S, isMod, isOut, member, entity, entityOfPlayer, openModal } from '../store.js';
 import * as act from '../actions.js';
 import { imageSrc } from '../packs.js';
 import { audioUrl } from '../net.js';
@@ -30,6 +30,8 @@ function Board() {
     <div class="board-wrap">
       <div class={`turn-banner ${mine ? 'mine' : ''}`}>
         <span class="round-tag">Runde {g.round + 1}{g.roundCount > 1 ? ` von ${g.roundCount}` : ''}</span>
+        {g.elim && <span class="round-tag elim-tag" title="Danach scheidet der Letzte aus">{g.elim.left === 1 ? 'Nach dieser Frage fliegt jemand' : `Noch ${g.elim.left} Fragen bis zum Rauswurf`}</span>}
+        {S.you.role === 'player' && isOut(S.you.entity) && <strong class="out-note">Du bist ausgeschieden und schaust zu.</strong>}
         {chooser ? (
           mine ? <strong>{g.answerMode === 'chooser' ? 'Ihr seid dran: Wählt ein Feld und beantwortet es.' : 'Du bist dran: Wähle ein Feld.'}</strong> : <span><strong style={{ color: chooser.color }}>{chooser.name}</strong> {g.answerMode === 'chooser' ? 'wählt ein Feld und beantwortet es.' : 'wählt das nächste Feld.'}</span>
         ) : (
@@ -288,28 +290,70 @@ function Clue() {
 
 // ---------- round end, final, end ----------
 
+/** All teams and players, best first. With "Der Dümmste fliegt" the ones who left come last, latest exit first. */
+function rankedEntities() {
+  const g = S.game;
+  const all = S.lobby.entities.map((e) => ({ e, score: g.scores[e.id] ?? 0, out: isOut(e.id) }));
+  const byScore = (a, b) => b.score - a.score;
+  const staying = all.filter((x) => !x.out).sort(byScore);
+  const orderOut = (id) => g.elim.out.indexOf(id);
+  const left = all.filter((x) => x.out).sort((a, b) => orderOut(b.e.id) - orderOut(a.e.id));
+  return [...staying, ...left];
+}
+
 function Ranking({ final }) {
   const g = S.game;
-  const list = S.lobby.entities.map((e) => ({ e, score: g.scores[e.id] ?? 0 })).sort((a, b) => b.score - a.score);
+  const list = rankedEntities();
   let rank = 0;
   let prev = null;
   return (
     <ol class={`ranking ${final ? 'final' : ''}`}>
-      {list.map(({ e, score }, i) => {
-        if (score !== prev) rank = i + 1;
-        prev = score;
+      {list.map(({ e, score, out }, i) => {
+        // whoever is still in the game ranks by points, those who left follow, the last one out first
+        const key = out ? `out${i}` : score;
+        if (key !== prev) rank = i + 1;
+        prev = key;
         return (
-          <li key={e.id} class={`rank-${rank} ${S.you.entity === e.id ? 'mine' : ''}`} style={{ '--c': e.color, '--i': i }}>
+          <li key={e.id} class={`rank-${rank} ${S.you.entity === e.id ? 'mine' : ''} ${out ? 'out' : ''}`} style={{ '--c': e.color, '--i': i }}>
             <span class="rank-no">{rank}</span>
             <span class="rank-name">
               <strong>{e.name}</strong>
               {e.kind === 'team' && <small>{e.members.map((id) => member(id)?.name).filter(Boolean).join(', ')}</small>}
             </span>
+            {out && <span class="rank-out">raus</span>}
             <span class={`rank-score ${score < 0 ? 'neg' : ''}`}>{fmtScore(score)}</span>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+function Elim() {
+  const g = S.game;
+  const last = g.elim.last;
+  const victim = last?.victim ? entity(last.victim) : null;
+  const tie = (last?.tie ?? []).map((id) => entity(id)?.name).filter(Boolean);
+  const left = S.lobby.entities.filter((e) => !isOut(e.id)).length;
+  return (
+    <div class="interlude elim">
+      {victim ? (
+        <>
+          <span class="label">Der Dümmste fliegt</span>
+          <h2 style={{ color: victim.color }}>{victim.name} scheidet aus</h2>
+          {victim.kind === 'team' && <p class="muted">{victim.members.map((id) => member(id)?.name).filter(Boolean).join(', ')}</p>}
+          <p class="muted">{fmtScore(g.scores[victim.id] ?? 0)} Punkte. {left > 1 ? `Es bleiben ${left}.` : 'Es bleibt nur noch einer.'}</p>
+        </>
+      ) : (
+        <>
+          <span class="label">Gleichstand</span>
+          <h2>Diesmal fliegt niemand</h2>
+          <p class="muted">{tie.join(' und ')} sind gleich schlecht. Nach der nächsten Frage wird noch einmal entschieden.</p>
+        </>
+      )}
+      <Ranking />
+      {!isMod() && <p class="stage-note"><span class="pulse" />Der Moderator macht gleich weiter.</p>}
+    </div>
   );
 }
 
@@ -441,9 +485,10 @@ function Ended() {
     <div class="interlude ended">
       <span class="label">Endstand</span>
       <h2>{(() => {
-        const top = S.lobby.entities.map((e) => ({ e, s: g.scores[e.id] ?? 0 })).sort((a, b) => b.s - a.s);
+        const top = S.lobby.entities.filter((e) => !isOut(e.id)).map((e) => ({ e, s: g.scores[e.id] ?? 0 })).sort((a, b) => b.s - a.s);
         if (!top.length) return 'Spiel beendet';
         const tie = top.filter((x) => x.s === top[0].s);
+        if (g.elim && top.length === 1) return `${top[0].e.name} bleibt übrig und gewinnt`;
         return tie.length > 1 ? 'Unentschieden an der Spitze' : `${top[0].e.name} gewinnt`;
       })()}</h2>
       <Ranking final />
@@ -462,6 +507,7 @@ export function Stage() {
   let content;
   if (g.phase === 'board') content = <Board />;
   else if (g.phase === 'round_end') content = <RoundEnd />;
+  else if (g.phase === 'elim') content = <Elim />;
   else if (g.phase === 'ended') content = <Ended />;
   else if (g.phase.startsWith('final')) content = <FinalStage />;
   else content = <Clue />;
@@ -490,11 +536,11 @@ function Scores() {
         {S.lobby.entities.map((e) => (
           <li key={e.id} style={{ '--c': e.color }}>
             <span class="team-dot" />
-            <span class="grow">{e.name}</span>
+            <span class="grow">{e.name}{isOut(e.id) ? ' (raus)' : ''}</span>
             <Btn size="sm" icon="minus" onClick={() => act.game('adjust', { ent: e.id, delta: -step })} aria-label="Punkte abziehen" />
             <span class={`mono ${(g.scores[e.id] ?? 0) < 0 ? 'neg' : ''}`}>{fmtScore(g.scores[e.id] ?? 0)}</span>
             <Btn size="sm" icon="plus" onClick={() => act.game('adjust', { ent: e.id, delta: step })} aria-label="Punkte geben" />
-            <Btn size="sm" kind={g.chooser === e.id ? 'primary' : 'ghost'} onClick={() => act.game('setChooser', { ent: e.id })} title="Darf als Nächstes wählen">wählt</Btn>
+            <Btn size="sm" kind={g.chooser === e.id ? 'primary' : 'ghost'} disabled={isOut(e.id)} onClick={() => act.game('setChooser', { ent: e.id })} title="Darf als Nächstes wählen">wählt</Btn>
           </li>
         ))}
       </ul>
@@ -519,7 +565,7 @@ function ModControls() {
       else if (p === 'final_reveal' && k === 'KeyR') act.game('finalJudge', { correct: true });
       else if (p === 'final_reveal' && k === 'KeyF') act.game('finalJudge', { correct: false });
       else if (p === 'clue' && k === 'KeyB') act.game('openBuzz');
-      else if ((p === 'reveal' || p === 'round_end') && (k === 'KeyN' || k === 'Enter')) act.game('next');
+      else if ((p === 'reveal' || p === 'round_end' || p === 'elim') && (k === 'KeyN' || k === 'Enter')) act.game('next');
       else if ((p === 'clue' || p === 'buzz_open' || p === 'answering' || p === 'dd_answer') && k === 'KeyA') act.game('reveal');
       else return;
       ev.preventDefault();
@@ -549,6 +595,15 @@ function ModControls() {
     return (
       <div class="mod-now">
         <Btn kind="primary" size="lg" icon="right" onClick={() => act.game('next')}>{last ? (g.hasFinal ? 'Finale starten' : 'Endstand zeigen') : `Runde ${g.round + 2} starten`}<kbd>N</kbd></Btn>
+      </div>
+    );
+  }
+  if (g.phase === 'elim') {
+    const v = g.elim.last?.victim ? entName(g.elim.last.victim) : null;
+    return (
+      <div class="mod-now">
+        <p class="mod-hint">{v ? `${v} scheidet aus.` : 'Gleichstand: diesmal fliegt niemand.'}</p>
+        <Btn kind="primary" size="lg" icon="right" onClick={() => act.game('next')}>Weiter<kbd>N</kbd></Btn>
       </div>
     );
   }

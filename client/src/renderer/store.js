@@ -117,6 +117,12 @@ export function entityOfPlayer(pid) {
   return S.lobby?.entities.find((e) => e.members.includes(pid)) ?? null;
 }
 
+/** In "Der Dümmste fliegt": has this team or player left the game? */
+export function isOut(entId) {
+  const g = S.game;
+  return !!g?.elim && !!entId && (g.elim.out.includes(entId) || !(entId in g.scores));
+}
+
 export function isMod() {
   return S.you?.role === 'mod';
 }
@@ -131,6 +137,8 @@ export const ERRORS = {
   forbidden: 'Das darf nur der Moderator.',
   in_game: 'Das geht nicht, während eine Runde läuft.',
   no_players: 'Es ist noch kein Spieler in der Lobby.',
+  elim_min: 'Für „Der Dümmste fliegt“ braucht es mindestens zwei Spieler oder Teams.',
+  eliminated: 'Du bist ausgeschieden.',
   ac_pending: 'Noch nicht alle Spieler haben dem Anti-Cheat zugestimmt.',
   board_empty: 'Das Board ist leer. Wähle mindestens ein Paket.',
   board_shape: 'Das Board ist unvollständig.',

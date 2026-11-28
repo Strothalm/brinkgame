@@ -179,6 +179,23 @@ gibt es keine Teams. Der Sprachkanal ist immer für alle offen.
 **Voreinstellungen:** Regeln und Paketauswahl lassen sich unter einem Namen speichern und später
 mit einem Klick laden.
 
+### Der Dümmste fliegt
+
+Eine Spielart für zwischendurch, einzuschalten in der Lobby unter **Regeln, Spielart**.
+
+- Nach einer festen Zahl von Fragen scheidet das **Team oder der Spieler mit den wenigsten Punkten** aus und schaut nur noch
+  zu. Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt.
+- Die Zahl der Fragen bis zum nächsten Rauswurf stellt der Moderator ein (2 bis 10) oder lässt sie auf **Automatisch**.
+  Automatisch passt sich an: Bei drei Teilnehmern fliegt alle 6 Fragen jemand, bei 20 Teilnehmern alle 3.
+- **Gleichstand:** Haben mehrere gleich wenige Punkte, fliegt, wer weniger richtig geantwortet hat, danach, wer mehr falsch
+  geantwortet hat. Ist es dann noch gleich, fliegt diesmal niemand, und die nächste Frage entscheidet.
+- Wer ausgeschieden ist, kann nicht mehr wählen, buzzern oder klauen. Kamera und Sprache bleiben an. Wer nicht möchte, dass
+  Ausgeschiedene weiter mitreden, kann in der Kameraleiste auf den Spieler klicken und **Für alle stummschalten** wählen.
+- Ein Spieler, der nach dem Start vom Moderator zum Spieler gemacht wird, oder wer mitten im Spiel das Team wechselt, zählt
+  als ausgeschieden.
+- Mindestens zwei Spieler oder Teams sind nötig. „Rückgängig“ nimmt auch einen Rauswurf zurück.
+- Test: `node tools/e2e-elim.cjs`.
+
 ## 3b. Aussehen
 
 Unter Einstellungen → Design wählt jeder für sich:

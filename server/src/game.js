@@ -95,7 +95,8 @@ export class Game {
     this.s = settings;
     this.ctx = ctx;
     this.rounds = board.rounds;
-    this.final = board.final;
+    // "Der Dümmste fliegt": the Final is skipped, the game ends when one entity is left or the board is played
+    this.final = settings.elimination ? null : board.final;
     this.round = 0;
     this.phase = 'board';
     this.scores = {};
@@ -113,6 +114,14 @@ export class Game {
     const ents = ctx.entities();
     for (const e of ents) this.scores[e.id] = 0;
     this.chooser = ents.length ? shuffle(ents)[0].id : null;
+    // eliminated entities in the order they left (the last one out ranks best of them)
+    this.out = [];
+    this.elim = null;
+    if (settings.elimination) {
+      const total = this.rounds.reduce((n, r) => n + r.cats.length * r.rows, 0);
+      const auto = Math.max(1, Math.min(6, Math.floor(total / Math.max(1, ents.length - 1))));
+      this.elim = { every: settings.elimEvery > 0 ? settings.elimEvery : auto, played: 0, last: null };
+    }
   }
 
   // ---------- helpers ----------
@@ -131,6 +140,28 @@ export class Game {
 
   _stat(pid) {
     return (this.stats[pid] ??= { buzzes: 0, correct: 0, wrong: 0, points: 0 });
+  }
+
+  /** Entities still in the game. Without elimination that is everybody. */
+  _ents() {
+    if (!this.elim) return this.ctx.entities();
+    // an entity that was not there when the game started (late joiner, mid-game team change) does not play
+    return this.ctx.entities().filter((e) => !this.out.includes(e.id) && e.id in this.scores);
+  }
+
+  _isOut(ent) {
+    return !!this.elim && !!ent && (this.out.includes(ent) || !(ent in this.scores));
+  }
+
+  /** Next entity in line after `from`, skipping everybody who is out. */
+  _nextActive(from) {
+    const all = this.ctx.entities();
+    const idx = all.findIndex((e) => e.id === from);
+    for (let i = 1; i <= all.length; i++) {
+      const e = all[(idx + i + all.length) % all.length];
+      if (!this._isOut(e.id)) return e.id;
+    }
+    return null;
   }
 
   _clue() {
@@ -181,6 +212,8 @@ export class Game {
       scores: { ...this.scores },
       stats: structuredClone(this.stats),
       chooser: this.chooser,
+      out: [...this.out],
+      elim: structuredClone(this.elim),
       cur: structuredClone(this.cur),
       fin: structuredClone(this.fin),
       used: this.rounds.map((r) => r.cats.map((c) => c.clues.map((k) => [k.used, k.result]))),
@@ -190,7 +223,7 @@ export class Game {
 
   _anyEligible() {
     const cur = this.cur;
-    return this.ctx.entities().some((e) =>
+    return this._ents().some((e) =>
       !cur.lockedEnt.includes(e.id) && e.members.some((pid) => !cur.lockedPl.includes(pid) && this.ctx.isConnected(pid)));
   }
 
@@ -216,7 +249,7 @@ export class Game {
   _startTeamAnswer() {
     const cur = this.cur;
     cur.turnDone = true;
-    const ent = this.ctx.entities().find((e) => e.id === cur.turnEnt);
+    const ent = this._ents().find((e) => e.id === cur.turnEnt);
     if (!ent || !ent.members.length) {
       // nobody left in that team: fall back to the buzzer round
       this._openBuzz();
@@ -235,10 +268,8 @@ export class Game {
 
   /** Next entity in line after `from`, used in "Wer wählt, antwortet" so everybody gets a turn. */
   _rotate(from) {
-    const ents = this.ctx.entities();
-    if (!ents.length) return;
-    const idx = ents.findIndex((e) => e.id === from);
-    this.chooser = ents[(idx + 1) % ents.length].id;
+    const next = this._nextActive(from);
+    if (next) this.chooser = next;
   }
 
   _toReveal(winnerEnt = null, winnerPid = null) {
@@ -252,6 +283,37 @@ export class Game {
     this.cur.answerers = [];
     this.cur.answerDeadline = 0;
     this.phase = 'reveal';
+  }
+
+  /**
+   * "Der Dümmste fliegt": the entity with the fewest points leaves. On equal points the one with fewer
+   * right answers goes, then the one with more wrong answers. If it is still level nobody leaves and
+   * one more clue is played before the next attempt.
+   */
+  _eliminate() {
+    const ents = this._ents();
+    const correct = (e) => e.members.reduce((n, pid) => n + (this.stats[pid]?.correct ?? 0), 0);
+    const wrong = (e) => e.members.reduce((n, pid) => n + (this.stats[pid]?.wrong ?? 0), 0);
+    let low = ents;
+    const narrow = (value, pickLowest) => {
+      if (low.length < 2) return;
+      const target = (pickLowest ? Math.min : Math.max)(...low.map(value));
+      low = low.filter((e) => value(e) === target);
+    };
+    narrow((e) => this._score(e.id), true);
+    narrow(correct, true);
+    narrow(wrong, false);
+    if (low.length === 1) {
+      const victim = low[0].id;
+      this.out.push(victim);
+      this.elim.played = 0;
+      this.elim.last = { victim, tie: [] };
+      if (this.chooser === victim) this.chooser = this._nextActive(victim) ?? this.chooser;
+    } else {
+      this.elim.played = Math.max(0, this.elim.every - 1);
+      this.elim.last = { victim: null, tie: low.map((e) => e.id) };
+    }
+    this.phase = 'elim';
   }
 
   _isMod(actor) {
@@ -308,7 +370,7 @@ export class Game {
       }
     }
     this.phase = 'clue';
-    if (this.s.answerMode === 'chooser' && this.chooser && this.ctx.entities().some((e) => e.id === this.chooser)) {
+    if (this.s.answerMode === 'chooser' && this.chooser && this._ents().some((e) => e.id === this.chooser)) {
       this.cur.turnEnt = this.chooser;
     }
     if (this.s.buzzMode === 'instant') this._openBuzz();
@@ -336,6 +398,7 @@ export class Game {
     if (actor.role !== 'player') return err('role');
     const cur = this.cur;
     const now = Date.now();
+    if (this._isOut(this.ctx.entityOf(actor.id))) return err('eliminated');
     if (this.phase === 'clue' && cur) {
       if (cur.turnEnt) return err('not_your_turn');
       // buzzing before the buzzers are open costs a short lockout, like on TV
@@ -432,7 +495,7 @@ export class Game {
     const ent = cur.ddEnt;
     if (!this._canActFor(actor, ent)) return err('not_yours');
     // within a team only the captain sets the wager
-    const entity = this.ctx.entities().find((e) => e.id === ent);
+    const entity = this._ents().find((e) => e.id === ent);
     if (!this._isMod(actor) && entity && entity.captainId !== actor.id) return err('captain_only');
     if (forEnt && forEnt !== ent) return err('not_yours');
     this._snap();
@@ -475,7 +538,15 @@ export class Game {
       const picked = this.cur?.pickedEnt;
       this.cur = null;
       if (this.s.answerMode === 'chooser') this._rotate(picked);
-      this.phase = this._roundDone() ? 'round_end' : 'board';
+      if (this.elim && this._ents().length >= 2 && ++this.elim.played >= this.elim.every) this._eliminate();
+      else this.phase = this._roundDone() ? 'round_end' : 'board';
+      this._changed('next');
+      return ok();
+    }
+    if (this.phase === 'elim') {
+      this._snap();
+      this.elim.last = null;
+      this.phase = this._ents().length <= 1 ? 'ended' : this._roundDone() ? 'round_end' : 'board';
       this._changed('next');
       return ok();
     }
@@ -485,7 +556,7 @@ export class Game {
         this.round++;
         this.phase = 'board';
         // the trailing entity opens the next round
-        const ents = this.ctx.entities();
+        const ents = this._ents();
         if (ents.length) this.chooser = ents.slice().sort((a, b) => this._score(a.id) - this._score(b.id))[0].id;
       } else if (this.final) {
         this._startFinal();
@@ -517,7 +588,7 @@ export class Game {
     this.cur = null;
     this.phase = 'final_wager';
     this.fin = {
-      eligible: this.ctx.entities().map((e) => e.id),
+      eligible: this._ents().map((e) => e.id),
       wagers: {},
       answers: {},
       order: [],
@@ -609,7 +680,7 @@ export class Game {
 
   setChooser(actor, ent) {
     if (!this._isMod(actor)) return err('role');
-    if (!this.ctx.entities().some((e) => e.id === ent)) return err('entity');
+    if (!this._ents().some((e) => e.id === ent)) return err('entity');
     this.chooser = ent;
     this._changed('chooser');
     return ok();
@@ -625,6 +696,8 @@ export class Game {
     this.scores = snap.scores;
     this.stats = snap.stats;
     this.chooser = snap.chooser;
+    this.out = snap.out;
+    this.elim = snap.elim;
     this.cur = snap.cur;
     this.fin = snap.fin;
     this.rounds.forEach((r, ri) => r.cats.forEach((c, ci) => c.clues.forEach((k, ki) => {
@@ -673,8 +746,10 @@ export class Game {
 
   /** A new entity appeared mid game (late joiner promoted to player). */
   ensureEntity(ent) {
+    // in an elimination game a latecomer only watches
+    if (this.elim && !(ent in this.scores) && !this.out.includes(ent)) this.out.push(ent);
     this.scores[ent] ??= 0;
-    if (!this.chooser) this.chooser = ent;
+    if (!this.chooser && !this._isOut(ent)) this.chooser = ent;
   }
 
   dispose() {
@@ -778,6 +853,7 @@ export class Game {
       mult: round.mult,
       hasFinal: !!this.final,
       answerMode: this.s.answerMode,
+      elim: this.elim ? { every: this.elim.every, left: Math.max(0, this.elim.every - this.elim.played), out: this.out, last: this.elim.last } : null,
       board,
       scores: this.scores,
       stats: this.stats,

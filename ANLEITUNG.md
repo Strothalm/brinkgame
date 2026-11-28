@@ -88,7 +88,9 @@ Auf dem Handy gibt es kein Anti-Cheat. Quer halten geht, ist aber nicht geprüft
    zusammen (zum Beispiel Leicht + Schwer, dann gibt es keine mittleren Fragen). „Gemischt“ nimmt alles.
 5. Unter **Regeln**: „Wer antwortet?“ steht auf „Wer wählt, antwortet“. Die Reihenfolge wechselt reihum. Wenn
    ein Team falsch liegt, dürfen die anderen klauen.
-6. **Spiel starten.** Der Moderator sagt per Sprache, ob richtig oder falsch, und klickt es an. Die Punkte
+6. **Der Dümmste fliegt** (optional): Unter **Regeln, Spielart** einschalten. Dann scheidet nach einigen Fragen der Letzte aus,
+   bis nur einer übrig ist. Ohne Finale.
+7. **Spiel starten.** Der Moderator sagt per Sprache, ob richtig oder falsch, und klickt es an. Die Punkte
    werden automatisch vergeben.
 
 Tasten für den Moderator: `B` Antwort oder Buzzer freigeben, `A` Antwort zeigen, `R` richtig, `F` falsch, `N` nächste Frage.
