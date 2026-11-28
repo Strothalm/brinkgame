@@ -7,6 +7,7 @@ const BUZZ_WINDOW_MS = 90; // collect near-simultaneous buzzes, then pick the fa
 const MAX_RTT_COMP_MS = 150;
 const EARLY_LOCK_MS = 500;
 const FINAL_MIN_MAX_WAGER = 500;
+const LIVES_QUESTIONS_PER_ROUND = 2; // in the lives style everybody answers this many clues per round, one after the other
 
 const ok = (data) => ({ ok: true, ...data });
 const err = (error) => ({ ok: false, error });
@@ -116,11 +117,17 @@ export class Game {
     this.chooser = ents.length ? shuffle(ents)[0].id : null;
     // eliminated entities in the order they left (the last one out ranks best of them)
     this.out = [];
+    this.lives = null;
     this.elim = null;
-    if (settings.elimination) {
+    if (settings.elimination && settings.elimStyle !== 'points') {
+      // lives: everybody answers their own clue in turn, a wrong answer costs one life, no life left = out
+      this.s = { ...settings, answerMode: 'chooser', rebuzz: false };
+      this.lives = Object.fromEntries(ents.map((e) => [e.id, settings.lives]));
+      this.elim = { style: 'lives', every: 0, played: 0, round: 1, asked: {}, last: null };
+    } else if (settings.elimination) {
       const total = this.rounds.reduce((n, r) => n + r.cats.length * r.rows, 0);
       const auto = Math.max(1, Math.min(6, Math.floor(total / Math.max(1, ents.length - 1))));
-      this.elim = { every: settings.elimEvery > 0 ? settings.elimEvery : auto, played: 0, last: null };
+      this.elim = { style: 'points', every: settings.elimEvery > 0 ? settings.elimEvery : auto, played: 0, last: null };
     }
   }
 
@@ -214,6 +221,7 @@ export class Game {
       chooser: this.chooser,
       out: [...this.out],
       elim: structuredClone(this.elim),
+      lives: this.lives ? { ...this.lives } : null,
       cur: structuredClone(this.cur),
       fin: structuredClone(this.fin),
       used: this.rounds.map((r) => r.cats.map((c) => c.clues.map((k) => [k.used, k.result]))),
@@ -285,6 +293,37 @@ export class Game {
     this.phase = 'reveal';
   }
 
+  /** Lives style: a wrong answer costs one life. The entity only leaves when the clue is closed. */
+  _loseLife(ent) {
+    if (!this.lives || !(ent in this.lives)) return;
+    this.lives[ent] = Math.max(0, this.lives[ent] - 1);
+    this.cur.lifeLost = ent;
+  }
+
+  /**
+   * Lives style, after every clue: whoever has no life left leaves, and when everybody still in has answered
+   * their clues for this round the round is over. Both are announced on the elimination screen.
+   */
+  _afterLivesClue(picked) {
+    const e = this.elim;
+    e.asked[picked] = (e.asked[picked] ?? 0) + 1;
+    const dead = this._ents().filter((x) => (this.lives[x.id] ?? 0) <= 0).map((x) => x.id);
+    this.out.push(...dead);
+    const active = this._ents();
+    const roundDone = active.length > 0 && active.every((x) => (e.asked[x.id] ?? 0) >= LIVES_QUESTIONS_PER_ROUND);
+    if (!dead.length && !roundDone) {
+      this.phase = this._roundDone() ? 'round_end' : 'board';
+      return;
+    }
+    e.last = { style: 'lives', out: dead, victim: dead[0] ?? null, tie: [], roundDone, round: e.round };
+    if (roundDone) {
+      e.round++;
+      e.asked = {};
+    }
+    if (this.out.includes(this.chooser)) this.chooser = this._nextActive(this.chooser) ?? this.chooser;
+    this.phase = 'elim';
+  }
+
   /**
    * "Der Dümmste fliegt": the entity with the fewest points leaves. On equal points the one with fewer
    * right answers goes, then the one with more wrong answers. If it is still level nobody leaves and
@@ -353,6 +392,7 @@ export class Game {
       attempts: [],
       buzzOrder: [],
       wager: 0,
+      lifeLost: null,
       ddEnt: null,
       winner: null,
       winnerEnt: null,
@@ -460,6 +500,7 @@ export class Game {
           st.points -= cur.value;
         }
         st.wrong++;
+        this._loseLife(ent);
         cur.attempts.push({ id: pid, ent, correct: false });
         if (this.s.teamLockout || cur.teamAnswer) cur.lockedEnt.push(ent);
         else cur.lockedPl.push(pid);
@@ -482,6 +523,7 @@ export class Game {
         st.points += delta;
       }
       cur.attempts.push({ id: pid, ent, correct });
+      if (!correct) this._loseLife(ent);
       this._toReveal(correct ? ent : null, correct ? pid : null);
       this._changed(correct ? 'correct' : 'wrong');
       return ok();
@@ -538,7 +580,8 @@ export class Game {
       const picked = this.cur?.pickedEnt;
       this.cur = null;
       if (this.s.answerMode === 'chooser') this._rotate(picked);
-      if (this.elim && this._ents().length >= 2 && ++this.elim.played >= this.elim.every) this._eliminate();
+      if (this.elim?.style === 'lives') this._afterLivesClue(picked);
+      else if (this.elim && this._ents().length >= 2 && ++this.elim.played >= this.elim.every) this._eliminate();
       else this.phase = this._roundDone() ? 'round_end' : 'board';
       this._changed('next');
       return ok();
@@ -678,6 +721,17 @@ export class Game {
     return ok();
   }
 
+  /** Moderator correction in the lives style (for example after a wrong judgement). */
+  adjustLives(actor, ent, delta) {
+    if (!this._isMod(actor)) return err('role');
+    if (!this.lives) return err('no_lives');
+    if (!this._ents().some((e) => e.id === ent)) return err('entity');
+    this._snap();
+    this.lives[ent] = clampInt((this.lives[ent] ?? 0) + clampInt(delta, -5, 5, 0), 0, 9, 0);
+    this._changed('lives');
+    return ok();
+  }
+
   setChooser(actor, ent) {
     if (!this._isMod(actor)) return err('role');
     if (!this._ents().some((e) => e.id === ent)) return err('entity');
@@ -698,6 +752,7 @@ export class Game {
     this.chooser = snap.chooser;
     this.out = snap.out;
     this.elim = snap.elim;
+    this.lives = snap.lives;
     this.cur = snap.cur;
     this.fin = snap.fin;
     this.rounds.forEach((r, ri) => r.cats.forEach((c, ci) => c.clues.forEach((k, ki) => {
@@ -818,6 +873,7 @@ export class Game {
         buzzOrder: this.cur.buzzOrder,
         winner: this.cur.winner,
         winnerEnt: this.cur.winnerEnt,
+        lifeLost: this.cur.lifeLost,
       };
     }
     let fin = null;
@@ -853,7 +909,19 @@ export class Game {
       mult: round.mult,
       hasFinal: !!this.final,
       answerMode: this.s.answerMode,
-      elim: this.elim ? { every: this.elim.every, left: Math.max(0, this.elim.every - this.elim.played), out: this.out, last: this.elim.last } : null,
+      elim: this.elim
+        ? {
+            style: this.elim.style,
+            every: this.elim.every,
+            left: Math.max(0, this.elim.every - this.elim.played),
+            out: this.out,
+            last: this.elim.last,
+            round: this.elim.round,
+            perRound: LIVES_QUESTIONS_PER_ROUND,
+            asked: this.elim.asked,
+          }
+        : null,
+      lives: this.lives,
       board,
       scores: this.scores,
       stats: this.stats,

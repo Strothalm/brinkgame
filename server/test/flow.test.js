@@ -472,7 +472,7 @@ test('chooser answers: no stealing when rebuzz is off, and the manual release st
 
 // ---------- Der Dümmste fliegt ----------
 
-const ELIM = { rounds: 1, cols: 3, dailyDoubles: false, final: true, buzzMode: 'instant', buzzTime: 0, answerMode: 'chooser', rebuzz: false, elimination: true, elimEvery: 3 };
+const ELIM = { rounds: 1, cols: 3, dailyDoubles: false, final: true, buzzMode: 'instant', buzzTime: 0, answerMode: 'chooser', rebuzz: false, elimination: true, elimStyle: 'points', elimEvery: 3 };
 
 /** Plays one clue: the chooser answers, the moderator judges, then "next". */
 async function playClue(mod, chooserClient, cell, correct) {
@@ -678,4 +678,135 @@ test('elimination: a daily double works and counts as a clue', async (t) => {
   assert.equal(mod.game.phase, 'elim');
   assert.equal(mod.game.elim.last.victim, `p_${a.id}`);
   void c;
+});
+
+// ---------- Leben (Schmobin-Stil) ----------
+
+const LIVES = { rounds: 1, cols: 3, dailyDoubles: false, final: true, buzzMode: 'instant', buzzTime: 0, answerMode: 'buzzer', rebuzz: true, elimination: true, elimStyle: 'lives', lives: 2 };
+
+test('lives: everybody answers in turn, a wrong answer costs a life, no life left means out', async (t) => {
+  const { mod, a, b, c } = await setup(t, LIVES);
+  const [A, B, C] = [`p_${a.id}`, `p_${b.id}`, `p_${c.id}`];
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.deepEqual(mod.game.lives, { [A]: 2, [B]: 2, [C]: 2 }, 'two lives each');
+  assert.equal(mod.game.answerMode, 'chooser', 'the lives style always lets the chooser answer');
+  assert.equal(mod.game.hasFinal, false);
+  await mod.do('setChooser', { ent: A });
+  await sleep(20);
+
+  // 1: Anna answers wrong -> one life less, and nobody may steal even though rebuzz was switched on
+  assert.equal((await a.do('pick', { c: 0, r: 0 })).ok, true);
+  await sleep(40);
+  await mod.do('judge', { correct: false });
+  await sleep(30);
+  assert.equal(mod.game.phase, 'reveal', 'no stealing in this style');
+  assert.equal(mod.game.lives[A], 1);
+  assert.equal(mod.game.cur.lifeLost, A);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.chooser, B, 'strictly in turn');
+  await playClue(mod, b, [0, 1], false); // Ben 1 life left
+  await playClue(mod, c, [1, 0], true); //  Cem right, still two lives
+  assert.equal(mod.game.chooser, A);
+  assert.deepEqual(mod.game.lives, { [A]: 1, [B]: 1, [C]: 2 });
+  assert.equal(mod.game.elim.round, 1);
+
+  // 4: Anna's second clue, wrong again: her last life is gone, she leaves once the clue is closed
+  assert.equal((await a.do('pick', { c: 1, r: 1 })).ok, true);
+  await sleep(40);
+  await mod.do('judge', { correct: false });
+  await sleep(30);
+  assert.equal(mod.game.lives[A], 0);
+  assert.deepEqual(mod.game.elim.out, [], 'still on the board of the reveal screen');
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'elim');
+  assert.deepEqual(mod.game.elim.out, [A]);
+  assert.deepEqual(mod.game.elim.last.out, [A]);
+  assert.equal(mod.game.elim.last.roundDone, false, 'Ben and Cem have not had their second clue yet');
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.chooser, B, 'the order goes on without Anna');
+  assert.equal((await a.do('pick', { c: 2, r: 0 })).error, 'not_chooser');
+
+  // Ben and Cem answer their second clue: the round is over, the screen says so and nobody leaves
+  await playClue(mod, b, [2, 0], true);
+  assert.equal(mod.game.chooser, C);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal((await c.do('pick', { c: 2, r: 1 })).ok, true);
+  await sleep(40);
+  await mod.do('judge', { correct: false });
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'elim');
+  assert.equal(mod.game.elim.last.roundDone, true);
+  assert.deepEqual(mod.game.elim.last.out, []);
+  assert.equal(mod.game.elim.round, 2, 'round two begins');
+  assert.deepEqual(mod.game.elim.asked, {}, 'everybody starts with zero clues again');
+  assert.equal(mod.game.lives[C], 1);
+  await mod.do('next');
+  await sleep(30);
+
+  // round two: Ben (1 life) answers wrong and is out, Cem stays as the only one: game over
+  assert.equal(mod.game.chooser, B);
+  assert.equal((await b.do('pick', { c: 0, r: 2 })).ok, true);
+  await sleep(40);
+  await mod.do('judge', { correct: false });
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'elim');
+  assert.deepEqual(mod.game.elim.out, [A, B]);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'ended', 'only Cem is left');
+});
+
+test('lives: undo, daily double, moderator correction and settings', async (t) => {
+  const { mod, a, b } = await setup(t, { ...LIVES, dailyDoubles: true, lives: 1 });
+  const [A, B] = [`p_${a.id}`, `p_${b.id}`];
+  assert.equal((await mod.req('lobby.settings', { settings: { lives: 99 } })).ok, true);
+  await sleep(20);
+  assert.equal(mod.state.lobby.settings.lives, 5, 'capped at 5');
+  assert.equal((await mod.req('lobby.settings', { settings: { lives: 0 } })).ok, true);
+  await sleep(20);
+  assert.equal(mod.state.lobby.settings.lives, 1, 'at least one life');
+  assert.equal((await mod.req('lobby.settings', { settings: { elimStyle: 'quatsch' } })).ok, true);
+  await sleep(20);
+  assert.equal(mod.state.lobby.settings.elimStyle, 'lives', 'an unknown style is ignored');
+
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.deepEqual(mod.game.lives[A], 1);
+  assert.equal((await a.do('adjustLives', { ent: A, delta: 1 })).error, 'role', 'only the moderator corrects lives');
+  assert.equal((await mod.do('adjustLives', { ent: A, delta: 2 })).ok, true);
+  assert.equal((await mod.do('adjustLives', { ent: 'x_gibt_es_nicht', delta: 1 })).error, 'entity');
+  await sleep(20);
+  assert.equal(mod.game.lives[A], 3);
+  await mod.do('undo');
+  await sleep(20);
+  assert.equal(mod.game.lives[A], 1, 'undo takes the correction back');
+
+  // daily double: a wrong answer costs a life too
+  const dd = mod.game.board.flatMap((cat, ci) => cat.clues.map((k, ri) => ({ ci, ri, dd: k.dd }))).find((x) => x.dd);
+  await mod.do('setChooser', { ent: B });
+  await sleep(20);
+  assert.equal((await b.do('pick', { c: dd.ci, r: dd.ri })).ok, true);
+  await sleep(30);
+  assert.equal((await b.do('wager', { amount: 100 })).ok, true);
+  await sleep(30);
+  await mod.do('judge', { correct: false });
+  await sleep(30);
+  assert.equal(mod.game.lives[B], 0);
+  // undo gives the life back
+  await mod.do('undo');
+  await sleep(30);
+  assert.equal(mod.game.lives[B], 1);
+  assert.equal(mod.game.phase, 'dd_answer');
+  await mod.do('judge', { correct: false });
+  await mod.do('next');
+  await sleep(30);
+  assert.deepEqual(mod.game.elim.out, [B], 'the only life is gone after the wrong answer');
 });

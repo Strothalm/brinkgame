@@ -30,7 +30,8 @@ function Board() {
     <div class="board-wrap">
       <div class={`turn-banner ${mine ? 'mine' : ''}`}>
         <span class="round-tag">Runde {g.round + 1}{g.roundCount > 1 ? ` von ${g.roundCount}` : ''}</span>
-        {g.elim && <span class="round-tag elim-tag" title="Danach scheidet der Letzte aus">{g.elim.left === 1 ? 'Nach dieser Frage fliegt jemand' : `Noch ${g.elim.left} Fragen bis zum Rauswurf`}</span>}
+        {g.elim?.style === 'lives' && <span class="round-tag elim-tag">Runde {g.elim.round}: Frage {Math.min(g.elim.perRound, (g.elim.asked[g.chooser] ?? 0) + 1)} von {g.elim.perRound} für jeden</span>}
+        {g.elim && g.elim.style !== 'lives' && <span class="round-tag elim-tag" title="Danach scheidet der Letzte aus">{g.elim.left === 1 ? 'Nach dieser Frage fliegt jemand' : `Noch ${g.elim.left} Fragen bis zum Rauswurf`}</span>}
         {S.you.role === 'player' && isOut(S.you.entity) && <strong class="out-note">Du bist ausgeschieden und schaust zu.</strong>}
         {chooser ? (
           mine ? <strong>{g.answerMode === 'chooser' ? 'Ihr seid dran: Wählt ein Feld und beantwortet es.' : 'Du bist dran: Wähle ein Feld.'}</strong> : <span><strong style={{ color: chooser.color }}>{chooser.name}</strong> {g.answerMode === 'chooser' ? 'wählt ein Feld und beantwortet es.' : 'wählt das nächste Feld.'}</span>
@@ -266,6 +267,7 @@ function Clue() {
             <strong>{cur.a}</strong>
           </div>
         )}
+        {reveal && cur.lifeLost && <p class="life-lost">{entName(cur.lifeLost)} verliert ein Leben <span class="hearts-one">♥</span></p>}
       </div>
       {reveal ? (
         <div class={`result ${winner ? 'good' : 'none'}`}>
@@ -290,12 +292,22 @@ function Clue() {
 
 // ---------- round end, final, end ----------
 
+/** Hearts for the lives style, empty ones greyed out. */
+function Hearts({ ent }) {
+  const g = S.game;
+  if (!g.lives) return null;
+  const left = g.lives[ent] ?? 0;
+  const max = Math.max(S.lobby.settings.lives ?? 2, left);
+  return <span class="hearts" aria-label={`${left} Leben`}>{Array.from({ length: max }, (_, i) => <i key={i} class={i < left ? 'on' : ''}>♥</i>)}</span>;
+}
+
 /** All teams and players, best first. With "Der Dümmste fliegt" the ones who left come last, latest exit first. */
 function rankedEntities() {
   const g = S.game;
   const all = S.lobby.entities.map((e) => ({ e, score: g.scores[e.id] ?? 0, out: isOut(e.id) }));
   const byScore = (a, b) => b.score - a.score;
-  const staying = all.filter((x) => !x.out).sort(byScore);
+  const lives = (x) => g.lives?.[x.e.id] ?? 0;
+  const staying = all.filter((x) => !x.out).sort((a, b) => (g.lives ? lives(b) - lives(a) : 0) || byScore(a, b));
   const orderOut = (id) => g.elim.out.indexOf(id);
   const left = all.filter((x) => x.out).sort((a, b) => orderOut(b.e.id) - orderOut(a.e.id));
   return [...staying, ...left];
@@ -320,6 +332,7 @@ function Ranking({ final }) {
               <strong>{e.name}</strong>
               {e.kind === 'team' && <small>{e.members.map((id) => member(id)?.name).filter(Boolean).join(', ')}</small>}
             </span>
+            {!out && <Hearts ent={e.id} />}
             {out && <span class="rank-out">raus</span>}
             <span class={`rank-score ${score < 0 ? 'neg' : ''}`}>{fmtScore(score)}</span>
           </li>
@@ -335,9 +348,22 @@ function Elim() {
   const victim = last?.victim ? entity(last.victim) : null;
   const tie = (last?.tie ?? []).map((id) => entity(id)?.name).filter(Boolean);
   const left = S.lobby.entities.filter((e) => !isOut(e.id)).length;
+  const livesStyle = g.elim.style === 'lives';
   return (
     <div class="interlude elim">
-      {victim ? (
+      {livesStyle && last?.out?.length ? (
+        <>
+          <span class="label">Keine Leben mehr</span>
+          <h2>{last.out.map((id) => entity(id)?.name).filter(Boolean).join(' und ')} {last.out.length > 1 ? 'sind' : 'ist'} raus</h2>
+          <p class="muted">{left > 1 ? `Es bleiben ${left}.` : 'Es bleibt nur noch einer.'}</p>
+        </>
+      ) : livesStyle ? (
+        <>
+          <span class="label">Runde {last?.round} geschafft</span>
+          <h2>Jeder hatte seine {g.elim.perRound} Fragen</h2>
+          <p class="muted">Gleich geht es mit Runde {(last?.round ?? 0) + 1} weiter, wieder der Reihe nach.</p>
+        </>
+      ) : victim ? (
         <>
           <span class="label">Der Dümmste fliegt</span>
           <h2 style={{ color: victim.color }}>{victim.name} scheidet aus</h2>
@@ -485,9 +511,10 @@ function Ended() {
     <div class="interlude ended">
       <span class="label">Endstand</span>
       <h2>{(() => {
-        const top = S.lobby.entities.filter((e) => !isOut(e.id)).map((e) => ({ e, s: g.scores[e.id] ?? 0 })).sort((a, b) => b.s - a.s);
+        const lifeOf = (id) => (g.lives ? g.lives[id] ?? 0 : 0);
+        const top = S.lobby.entities.filter((e) => !isOut(e.id)).map((e) => ({ e, s: g.scores[e.id] ?? 0, l: lifeOf(e.id) })).sort((a, b) => b.l - a.l || b.s - a.s);
         if (!top.length) return 'Spiel beendet';
-        const tie = top.filter((x) => x.s === top[0].s);
+        const tie = top.filter((x) => x.s === top[0].s && x.l === top[0].l);
         if (g.elim && top.length === 1) return `${top[0].e.name} bleibt übrig und gewinnt`;
         return tie.length > 1 ? 'Unentschieden an der Spitze' : `${top[0].e.name} gewinnt`;
       })()}</h2>
@@ -537,6 +564,13 @@ function Scores() {
           <li key={e.id} style={{ '--c': e.color }}>
             <span class="team-dot" />
             <span class="grow">{e.name}{isOut(e.id) ? ' (raus)' : ''}</span>
+            {g.lives && !isOut(e.id) && (
+              <span class="lives-adjust">
+                <Btn size="sm" icon="minus" onClick={() => act.game('adjustLives', { ent: e.id, delta: -1 })} aria-label="Ein Leben abziehen" />
+                <Hearts ent={e.id} />
+                <Btn size="sm" icon="plus" onClick={() => act.game('adjustLives', { ent: e.id, delta: 1 })} aria-label="Ein Leben geben" />
+              </span>
+            )}
             <Btn size="sm" icon="minus" onClick={() => act.game('adjust', { ent: e.id, delta: -step })} aria-label="Punkte abziehen" />
             <span class={`mono ${(g.scores[e.id] ?? 0) < 0 ? 'neg' : ''}`}>{fmtScore(g.scores[e.id] ?? 0)}</span>
             <Btn size="sm" icon="plus" onClick={() => act.game('adjust', { ent: e.id, delta: step })} aria-label="Punkte geben" />
@@ -599,10 +633,14 @@ function ModControls() {
     );
   }
   if (g.phase === 'elim') {
-    const v = g.elim.last?.victim ? entName(g.elim.last.victim) : null;
+    const lastElim = g.elim.last;
+    const v = lastElim?.victim ? entName(lastElim.victim) : null;
+    const text = g.elim.style === 'lives'
+      ? (lastElim?.out?.length ? `${lastElim.out.map(entName).join(' und ')} hat keine Leben mehr und ist raus.` : `Runde ${lastElim?.round} ist geschafft.`)
+      : (v ? `${v} scheidet aus.` : 'Gleichstand: diesmal fliegt niemand.');
     return (
       <div class="mod-now">
-        <p class="mod-hint">{v ? `${v} scheidet aus.` : 'Gleichstand: diesmal fliegt niemand.'}</p>
+        <p class="mod-hint">{text}</p>
         <Btn kind="primary" size="lg" icon="right" onClick={() => act.game('next')}>Weiter<kbd>N</kbd></Btn>
       </div>
     );

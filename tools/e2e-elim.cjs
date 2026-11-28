@@ -1,9 +1,10 @@
 // Spielt "Der Dümmste fliegt" mit Moderator und drei Spielern bis zum Sieger und macht Screenshots.
-//   node tools/e2e-elim.cjs [outDir]
+//   node tools/e2e-elim.cjs [outDir] [lives|points]
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
-const out = path.resolve(process.argv[2] || path.join(__dirname, '../shots/elim'));
+const style = process.argv[3] === 'points' ? 'points' : 'lives';
+const out = path.resolve(process.argv[2] || path.join(__dirname, `../shots/elim-${style}`));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(out, { recursive: true });
 let errors = 0;
@@ -46,22 +47,29 @@ const phase = (page) => page.evaluate(() => document.querySelector('.interlude.e
     // Regel einschalten
     await mod.click('.panel-head.tabs >> text=Regeln');
     await mod.click('text=Der Dümmste fliegt');
-    await mod.waitForSelector('text=Es fliegt jemand alle');
-    await mod.locator('.field:has-text("Es fliegt jemand alle") .seg button', { hasText: /^2$/ }).click();
+    await mod.waitForSelector('text=So fliegt man raus');
+    if (style === 'points') {
+      await mod.locator('.field:has-text("So fliegt man raus") .seg button', { hasText: 'Wenigste Punkte' }).click();
+      await mod.waitForSelector('text=Es fliegt jemand alle');
+    } else {
+      await mod.waitForSelector('text=Leben pro Spieler');
+    }
+    if (style === 'points') await mod.locator('.field:has-text("Es fliegt jemand alle") .seg button', { hasText: /^2$/ }).click();
     await sleep(300);
     await shot(mod, '01-lobby-regel');
     await mod.click('.panel-head.tabs >> text=Pakete');
     const summary = await players[0].textContent('.summary');
-    check(/Der Dümmste fliegt\s*an, alle 2 Fragen/.test(summary), 'Spieler sehen die Regel in der Zusammenfassung');
+    check(style === 'points' ? /Der Dümmste fliegt\s*an, alle 2 Fragen/.test(summary) : /Der Dümmste fliegt\s*an, 2 Leben pro Spieler/.test(summary), 'Spieler sehen die Regel in der Zusammenfassung');
     check(/Finale\s*entfällt/.test(summary), 'Finale steht auf "entfällt"');
     await mod.click('.panel-foot >> text=Spiel starten');
     await mod.waitForSelector('.board');
     await sleep(300);
-    check((await players[0].textContent('.turn-banner')).includes('Rauswurf') || (await players[0].textContent('.turn-banner')).includes('fliegt'), 'Hinweis "bis zum Rauswurf" im Board');
+    const banner = await players[0].textContent('.turn-banner');
+    check(style === 'points' ? /Rauswurf|fliegt/.test(banner) : /Runde 1: Frage 1 von 2 für jeden/.test(banner), 'Hinweis zur Spielart im Board');
 
     let eliminations = 0;
     let shotElim = false;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 40; i++) {
       const ph = await phase(mod);
       if (ph === 'ended') break;
       if (ph === 'elim') {
@@ -84,7 +92,7 @@ const phase = (page) => page.evaluate(() => document.querySelector('.interlude.e
         await mod.keyboard.press('KeyB');
         await sleep(250);
         // abwechselnd falsch und richtig
-        await mod.keyboard.press(i % 2 === 0 ? 'KeyF' : 'KeyR');
+        await mod.keyboard.press(style === 'lives' || i % 2 === 0 ? 'KeyF' : 'KeyR');
         await sleep(250);
         if (await mod.locator('.mod-hint.live').count()) { await mod.keyboard.press('KeyA'); await sleep(250); }
         await mod.keyboard.press('KeyN');
@@ -103,7 +111,7 @@ const phase = (page) => page.evaluate(() => document.querySelector('.interlude.e
       await shot(mod, '99-haengt');
     }
     check(await mod.locator('.interlude.ended').count() === 1, 'das Spiel endet mit dem Endstand');
-    check(eliminations === 2, `zwei Rauswürfe bei drei Teilnehmern (waren ${eliminations})`);
+    check(style === 'points' ? eliminations === 2 : eliminations >= 2, `zwei Rauswürfe bei drei Teilnehmern (Bildschirme: ${eliminations})`);
     const title = await mod.textContent('.interlude.ended h2');
     console.log('Titel:', title);
     check(/bleibt übrig und gewinnt/.test(title), 'Titel nennt den Übriggebliebenen');

@@ -181,20 +181,35 @@ mit einem Klick laden.
 
 ### Der Dümmste fliegt
 
-Eine Spielart für zwischendurch, einzuschalten in der Lobby unter **Regeln, Spielart**.
+Eine Spielart für zwischendurch, einzuschalten in der Lobby unter **Regeln, Spielart**. Wer ausscheidet, schaut nur noch zu.
+Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt. Es gibt zwei Arten, rauszufliegen:
 
-- Nach einer festen Zahl von Fragen scheidet das **Team oder der Spieler mit den wenigsten Punkten** aus und schaut nur noch
-  zu. Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt.
-- Die Zahl der Fragen bis zum nächsten Rauswurf stellt der Moderator ein (2 bis 10) oder lässt sie auf **Automatisch**.
-  Automatisch passt sich an: Bei drei Teilnehmern fliegt alle 6 Fragen jemand, bei 20 Teilnehmern alle 3.
-- **Gleichstand:** Haben mehrere gleich wenige Punkte, fliegt, wer weniger richtig geantwortet hat, danach, wer mehr falsch
-  geantwortet hat. Ist es dann noch gleich, fliegt diesmal niemand, und die nächste Frage entscheidet.
+**Leben verlieren (Standard, nach dem Vorbild von Schmobin)**
+- Jeder bekommt **Leben**. Wie viele (1 bis 5, normal 2), stellt der Moderator vor dem Start ein.
+- Alle werden **strikt der Reihe nach** drangenommen. Wer an der Reihe ist, wählt ein Feld und beantwortet es selbst.
+  Eine **Runde** besteht aus zwei Fragen pro Spieler: bei A, B, C also A, B, C, A, B, C.
+- Eine **falsche Antwort kostet ein Leben**, eine richtige gibt die Punkte. Klauen gibt es in dieser Spielart nicht.
+- Wer kein Leben mehr hat, ist raus. Nach jeder Runde gibt es einen Zwischenbildschirm mit den Leben.
+- Der Moderator kann Leben im Tab **Punkte** korrigieren. „Rückgängig“ nimmt auch einen Rauswurf oder ein verlorenes
+  Leben zurück.
+- Sieger ist, wer übrig bleibt. Läuft das Board vorher aus, gewinnt, wer die meisten Leben hat, dann die meisten Punkte.
+
+**Wenigste Punkte**
+- Nach einer festen Zahl von Fragen scheidet das Team oder der Spieler mit den **wenigsten Punkten** aus. Die Zahl (2 bis 10)
+  stellt der Moderator ein oder lässt sie auf **Automatisch** (bei drei Teilnehmern alle 6 Fragen, bei 20 alle 3).
+- **Gleichstand:** Es fliegt, wer weniger richtig geantwortet hat, danach, wer mehr falsch geantwortet hat. Ist es dann noch
+  gleich, fliegt diesmal niemand, und die nächste Frage entscheidet.
+
+**In beiden Arten**
 - Wer ausgeschieden ist, kann nicht mehr wählen, buzzern oder klauen. Kamera und Sprache bleiben an. Wer nicht möchte, dass
   Ausgeschiedene weiter mitreden, kann in der Kameraleiste auf den Spieler klicken und **Für alle stummschalten** wählen.
 - Ein Spieler, der nach dem Start vom Moderator zum Spieler gemacht wird, oder wer mitten im Spiel das Team wechselt, zählt
   als ausgeschieden.
-- Mindestens zwei Spieler oder Teams sind nötig. „Rückgängig“ nimmt auch einen Rauswurf zurück.
-- Test: `node tools/e2e-elim.cjs`.
+- Mindestens zwei Spieler oder Teams sind nötig.
+- Tests: `node tools/e2e-elim.cjs "" lives` und `node tools/e2e-elim.cjs "" points`.
+
+Eine Abstimmung der Spieler darüber, wer rausfliegt, gibt es nicht. Das Format auf Schmobins Seite ist nur grob beschrieben,
+Reihenfolge, zwei Fragen pro Runde und die Leben stammen aus den Vorgaben des Spielleiters.
 
 ## 3b. Aussehen
 

@@ -15,7 +15,7 @@ const merge = (base, extra) => {
   return out;
 };
 
-export const RULE_KEYS = ['answerMode', 'mode', 'teamsLocked', 'maxPlayers', 'rounds', 'cols', 'dailyDoubles', 'final', 'negative', 'buzzMode', 'buzzTime', 'answerTime', 'finalTime', 'teamLockout', 'rebuzz', 'anticheat', 'elimination', 'elimEvery'];
+export const RULE_KEYS = ['answerMode', 'mode', 'teamsLocked', 'maxPlayers', 'rounds', 'cols', 'dailyDoubles', 'final', 'negative', 'buzzMode', 'buzzTime', 'answerTime', 'finalTime', 'teamLockout', 'rebuzz', 'anticheat', 'elimination', 'elimStyle', 'lives', 'elimEvery'];
 
 /** The moderator's local lobby draft: which packs are selected and the generated board. */
 export const draft = { selection: {}, board: null };

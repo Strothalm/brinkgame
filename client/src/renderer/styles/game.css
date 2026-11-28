@@ -247,3 +247,13 @@
 .elim-tag { border-color: var(--warn); color: var(--warn); }
 .out-note { color: var(--bad); }
 .interlude.elim h2 { max-width: 22ch; }
+
+/* ---------- Leben ---------- */
+.hearts, .pod-hearts { display: inline-flex; gap: 0.12em; font-style: normal; line-height: 1; }
+.hearts i, .pod-hearts i { font-style: normal; color: var(--line2); }
+.hearts i.on, .pod-hearts i.on { color: var(--bad); }
+.hearts { font-size: 1.1rem; }
+.pod-hearts { font-size: 0.8rem; }
+.lives-adjust { display: inline-flex; align-items: center; gap: 0.3rem; }
+.life-lost { color: var(--bad); font-weight: 600; }
+.hearts-one { color: var(--bad); }

@@ -139,6 +139,7 @@ export const ERRORS = {
   no_players: 'Es ist noch kein Spieler in der Lobby.',
   elim_min: 'Für „Der Dümmste fliegt“ braucht es mindestens zwei Spieler oder Teams.',
   eliminated: 'Du bist ausgeschieden.',
+  no_lives: 'Hier gibt es keine Leben.',
   ac_pending: 'Noch nicht alle Spieler haben dem Anti-Cheat zugestimmt.',
   board_empty: 'Das Board ist leer. Wähle mindestens ein Paket.',
   board_shape: 'Das Board ist unvollständig.',

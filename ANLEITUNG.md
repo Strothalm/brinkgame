@@ -88,8 +88,8 @@ Auf dem Handy gibt es kein Anti-Cheat. Quer halten geht, ist aber nicht geprüft
    zusammen (zum Beispiel Leicht + Schwer, dann gibt es keine mittleren Fragen). „Gemischt“ nimmt alles.
 5. Unter **Regeln**: „Wer antwortet?“ steht auf „Wer wählt, antwortet“. Die Reihenfolge wechselt reihum. Wenn
    ein Team falsch liegt, dürfen die anderen klauen.
-6. **Der Dümmste fliegt** (optional): Unter **Regeln, Spielart** einschalten. Dann scheidet nach einigen Fragen der Letzte aus,
-   bis nur einer übrig ist. Ohne Finale.
+6. **Der Dümmste fliegt** (optional): Unter **Regeln, Spielart** einschalten und die **Leben** pro Spieler einstellen (normal 2).
+   Alle sind reihum dran, zwei Fragen pro Runde, jede falsche Antwort kostet ein Leben. Wer keins mehr hat, fliegt raus.
 7. **Spiel starten.** Der Moderator sagt per Sprache, ob richtig oder falsch, und klickt es an. Die Punkte
    werden automatisch vergeben.
 

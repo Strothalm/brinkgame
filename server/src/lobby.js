@@ -19,7 +19,9 @@ export const DEFAULT_SETTINGS = {
   rebuzz: true,
   anticheat: false,
   elimination: false, // "Der Dümmste fliegt": nach einigen Fragen scheidet der Letzte aus
-  elimEvery: 0, // alle wie viele Fragen (0 = automatisch)
+  elimStyle: 'lives', // 'lives' = Leben verlieren (jeder beantwortet reihum zwei Fragen pro Runde), 'points' = wenigste Punkte
+  lives: 2, // Leben pro Spieler, stellt der Moderator vor dem Spiel ein
+  elimEvery: 0, // nur bei 'points': alle wie viele Fragen (0 = automatisch)
   duck: 20,
   packs: [],
 };
@@ -57,6 +59,8 @@ function sanitizeSettings(prev, patch) {
   if ('buzzTime' in patch) s.buzzTime = clampInt(patch.buzzTime, 0, 120, 15);
   if ('answerTime' in patch) s.answerTime = clampInt(patch.answerTime, 0, 120, 0);
   if ('finalTime' in patch) s.finalTime = clampInt(patch.finalTime, 0, 300, 45);
+  if (patch.elimStyle === 'lives' || patch.elimStyle === 'points') s.elimStyle = patch.elimStyle;
+  if ('lives' in patch) s.lives = clampInt(patch.lives, 1, 5, 2);
   if ('elimEvery' in patch) s.elimEvery = clampInt(patch.elimEvery, 0, 10, 0);
   if ('duck' in patch) s.duck = clampInt(patch.duck, 0, 100, 20);
   if (Array.isArray(patch.packs)) {
@@ -537,6 +541,7 @@ export class Lobby {
       case 'finalAdvance': return game.finalAdvance(a);
       case 'finalJudge': return game.finalJudge(a, !!args.correct);
       case 'adjust': return game.adjust(a, String(args.ent ?? ''), args.delta);
+      case 'adjustLives': return game.adjustLives(a, String(args.ent ?? ''), args.delta);
       case 'setChooser': return game.setChooser(a, String(args.ent ?? ''));
       case 'undo': return game.undo(a);
       case 'pause': this.autoPaused = false; return game.pause(a, !!args.on);

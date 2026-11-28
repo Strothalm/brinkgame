@@ -60,6 +60,7 @@ function EntityPod({ e }) {
         {members.map((m) => <CamTile key={m.id} m={m} />)}
         {!members.length && <span class="pod-empty">leer</span>}
       </div>
+      {g?.lives && !isOut(e.id) && <div class="pod-hearts" aria-label={`${g.lives[e.id] ?? 0} Leben`}>{Array.from({ length: Math.max(S.lobby.settings.lives ?? 2, g.lives[e.id] ?? 0) }, (_, i) => <i key={i} class={i < (g.lives[e.id] ?? 0) ? 'on' : ''}>♥</i>)}</div>}
       {score !== null && <div class={`pod-score ${score < 0 ? 'neg' : ''}`}>{fmtScore(score)}</div>}
       {chooser && <div class="pod-turn">wählt</div>}
       {isOut(e.id) && <div class="pod-out">raus</div>}

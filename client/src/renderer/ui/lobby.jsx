@@ -229,6 +229,7 @@ function PackPicker() {
 
 function Rules({ readOnly }) {
   const s = S.lobby.settings;
+  const livesOn = s.elimination && s.elimStyle === 'lives';
   const set = (patch) => act.lobby.settings(patch);
   const num = (key, min, max) => (e) => {
     const n = Math.min(max, Math.max(min, Math.round(Number(e.currentTarget.value)) || 0));
@@ -261,15 +262,16 @@ function Rules({ readOnly }) {
 
       <div class="rule-group">
         <h3>Buzzer und Wertung</h3>
-        <Field label="Wer antwortet?" hint={s.answerMode === 'chooser' ? 'Das Team (oder der Spieler), das ein Feld wählt, beantwortet die Frage selbst. Danach ist reihum das nächste Team dran.' : 'Alle buzzern, wer zuerst ist, antwortet.'}>
-          <Seg value={s.answerMode} disabled={readOnly} onChange={(answerMode) => set({ answerMode })} options={[{ value: 'chooser', label: 'Wer wählt, antwortet' }, { value: 'buzzer', label: 'Wer zuerst buzzert' }]} />
+        {livesOn && <p class="muted">Bei „Der Dümmste fliegt“ mit Leben antwortet immer, wer das Feld gewählt hat. Klauen gibt es nicht.</p>}
+        <Field label="Wer antwortet?" hint={s.answerMode === 'chooser' || livesOn ? 'Das Team (oder der Spieler), das ein Feld wählt, beantwortet die Frage selbst. Danach ist reihum das nächste Team dran.' : 'Alle buzzern, wer zuerst ist, antwortet.'}>
+          <Seg value={livesOn ? 'chooser' : s.answerMode} disabled={readOnly || livesOn} onChange={(answerMode) => set({ answerMode })} options={[{ value: 'chooser', label: 'Wer wählt, antwortet' }, { value: 'buzzer', label: 'Wer zuerst buzzert' }]} />
         </Field>
-        <Field label={s.answerMode === 'chooser' ? 'Antwort wird freigegeben' : 'Buzzer werden frei'} hint={{ manual: 'Der Moderator gibt sie frei, wenn er fertig vorgelesen hat.', auto: 'Automatisch nach einer Lesezeit, die sich nach der Textlänge richtet.', instant: 'Sofort, sobald die Frage erscheint.' }[s.buzzMode]}>
+        <Field label={s.answerMode === 'chooser' || livesOn ? 'Antwort wird freigegeben' : 'Buzzer werden frei'} hint={{ manual: 'Der Moderator gibt sie frei, wenn er fertig vorgelesen hat.', auto: 'Automatisch nach einer Lesezeit, die sich nach der Textlänge richtet.', instant: 'Sofort, sobald die Frage erscheint.' }[s.buzzMode]}>
           <Seg value={s.buzzMode} disabled={readOnly} onChange={(buzzMode) => set({ buzzMode })} options={[{ value: 'manual', label: 'Durch Moderator' }, { value: 'auto', label: 'Nach Lesezeit' }, { value: 'instant', label: 'Sofort' }]} />
         </Field>
-        <Field label={s.answerMode === 'chooser' ? 'Zeit zum Klauen' : 'Zeit zum Buzzern'} hint="0 = kein Limit, der Moderator löst auf" row>
+        {!livesOn && (<Field label={s.answerMode === 'chooser' ? 'Zeit zum Klauen' : 'Zeit zum Buzzern'} hint="0 = kein Limit, der Moderator löst auf" row>
           <span class="unit"><input type="number" min="0" max="120" value={s.buzzTime} disabled={readOnly} onChange={num('buzzTime', 0, 120)} /> s</span>
-        </Field>
+        </Field>)}
         <Field label="Zeit zum Antworten" hint="Nur eine Anzeige. Der Moderator entscheidet." row>
           <span class="unit"><input type="number" min="0" max="120" value={s.answerTime} disabled={readOnly} onChange={num('answerTime', 0, 120)} /> s</span>
         </Field>
@@ -279,7 +281,7 @@ function Rules({ readOnly }) {
           </Field>
         )}
         <Toggle checked={s.negative} disabled={readOnly} onChange={(v) => set({ negative: v })} label="Falsche Antworten kosten Punkte" />
-        <Toggle checked={s.rebuzz} disabled={readOnly} onChange={(v) => set({ rebuzz: v })} label={s.answerMode === 'chooser' ? 'Nach einer falschen Antwort dürfen die anderen klauen' : 'Nach einer falschen Antwort dürfen andere buzzern'} />
+        <Toggle checked={s.rebuzz && !livesOn} disabled={readOnly || livesOn} onChange={(v) => set({ rebuzz: v })} label={s.answerMode === 'chooser' ? 'Nach einer falschen Antwort dürfen die anderen klauen' : 'Nach einer falschen Antwort dürfen andere buzzern'} />
         {s.mode === 'mixed' && <Toggle checked={s.teamLockout} disabled={readOnly} onChange={(v) => set({ teamLockout: v })} label="Falsche Antwort sperrt das ganze Team für diese Frage" />}
       </div>
 
@@ -290,9 +292,19 @@ function Rules({ readOnly }) {
           disabled={readOnly}
           onChange={(v) => set({ elimination: v })}
           label="Der Dümmste fliegt"
-          hint="Nach einigen Fragen scheidet das Team oder der Spieler mit den wenigsten Punkten aus und schaut nur noch zu. Wer übrig bleibt, gewinnt. Das Finale entfällt. Bei gleichen Punkten fliegt, wer weniger richtig geantwortet hat, sonst gibt es noch eine Frage."
+          hint="Wer ausscheidet, schaut nur noch zu. Wer übrig bleibt, gewinnt. Das Finale entfällt."
         />
         {s.elimination && (
+          <Field label="So fliegt man raus" hint={s.elimStyle === 'lives' ? 'Jeder beantwortet reihum seine eigenen Fragen, zwei pro Runde. Eine falsche Antwort kostet ein Leben, ohne Leben ist man raus. Klauen gibt es hier nicht.' : 'Nach einigen Fragen scheidet das Team oder der Spieler mit den wenigsten Punkten aus. Bei Gleichstand fliegt, wer weniger richtig geantwortet hat, sonst gibt es noch eine Frage.'}>
+            <Seg value={s.elimStyle} disabled={readOnly} onChange={(elimStyle) => set({ elimStyle })} options={[{ value: 'lives', label: 'Leben verlieren' }, { value: 'points', label: 'Wenigste Punkte' }]} />
+          </Field>
+        )}
+        {s.elimination && s.elimStyle === 'lives' && (
+          <Field label="Leben pro Spieler" hint="Das stellt der Moderator vor dem Start ein.">
+            <Seg value={s.lives} disabled={readOnly} onChange={(lives) => set({ lives })} options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))} />
+          </Field>
+        )}
+        {s.elimination && s.elimStyle === 'points' && (
           <Field label="Es fliegt jemand alle … Fragen" hint="Automatisch richtet sich nach der Zahl der Teilnehmer, damit das Board bis zum Schluss reicht.">
             <Seg value={s.elimEvery} disabled={readOnly} onChange={(elimEvery) => set({ elimEvery })} options={[0, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: n === 0 ? 'Automatisch' : String(n) }))} />
           </Field>
@@ -458,9 +470,9 @@ function Summary() {
     ['Board', `${s.rounds} ${s.rounds === 1 ? 'Runde' : 'Runden'} mit ${s.cols} Kategorien`],
     ['Risiko-Felder', s.dailyDoubles ? 'an' : 'aus'],
     ['Finale', s.elimination ? 'entfällt' : s.final ? 'an' : 'aus'],
-    ['Der Dümmste fliegt', s.elimination ? `an, ${s.elimEvery ? `alle ${s.elimEvery} Fragen` : 'Takt automatisch'}` : 'aus'],
+    ['Der Dümmste fliegt', !s.elimination ? 'aus' : s.elimStyle === 'lives' ? `an, ${s.lives} ${s.lives === 1 ? 'Leben' : 'Leben'} pro Spieler` : `an, ${s.elimEvery ? `alle ${s.elimEvery} Fragen` : 'Takt automatisch'}`],
     ['Falsche Antwort', s.negative ? 'kostet Punkte' : 'kostet nichts'],
-    ['Wer antwortet', s.answerMode === 'chooser' ? 'wer das Feld wählt' : 'wer zuerst buzzert'],
+    ['Wer antwortet', s.answerMode === 'chooser' || (s.elimination && s.elimStyle === 'lives') ? 'wer das Feld wählt' : 'wer zuerst buzzert'],
     ['Buzzer', { manual: 'gibt der Moderator frei', auto: 'öffnen nach Lesezeit', instant: 'sofort offen' }[s.buzzMode]],
     ['Anti-Cheat', s.anticheat ? 'an' : 'aus'],
   ];
