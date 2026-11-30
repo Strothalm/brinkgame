@@ -89,11 +89,14 @@ Auf dem Handy gibt es kein Anti-Cheat. Quer halten geht, ist aber nicht geprüft
 5. Unter **Regeln**: „Wer antwortet?“ steht auf „Wer wählt, antwortet“. Die Reihenfolge wechselt reihum. Wenn
    ein Team falsch liegt, dürfen die anderen klauen.
 6. **Der Dümmste fliegt** (optional): Unter **Regeln, Spielart** einschalten und die **Leben** pro Spieler einstellen (normal 2).
-   Alle sind reihum dran, zwei Fragen pro Runde, jede falsche Antwort kostet ein Leben. Wer keins mehr hat, fliegt raus.
-7. **Spiel starten.** Der Moderator sagt per Sprache, ob richtig oder falsch, und klickt es an. Die Punkte
+   Alle sind reihum dran, zwei Fragen pro Runde. Danach stimmen die Spieler ab, wer der Dümmste war, und der mit den meisten
+   Stimmen verliert ein Leben. Wer keins mehr hat, fliegt raus. Alternativ kostet eine falsche Antwort ein Leben.
+7. **Ohne Sprachchat** (optional): Unter **Regeln** den Schalter **Antworten tippen statt sprechen** einschalten. Wer antwortet,
+   tippt die Antwort ein, und der Moderator bewertet sie.
+8. **Spiel starten.** Der Moderator sagt per Sprache, ob richtig oder falsch, und klickt es an. Die Punkte
    werden automatisch vergeben.
 
-Tasten für den Moderator: `B` Antwort oder Buzzer freigeben, `A` Antwort zeigen, `R` richtig, `F` falsch, `N` nächste Frage.
+Tasten für den Moderator: `B` Antwort oder Buzzer freigeben, `A` Antwort zeigen, `R` richtig, `F` falsch, `N` nächste Frage (bei der Abstimmung: auswerten).
 Die Belegung steht auch in der App.
 
 ---

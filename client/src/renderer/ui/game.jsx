@@ -30,8 +30,8 @@ function Board() {
     <div class="board-wrap">
       <div class={`turn-banner ${mine ? 'mine' : ''}`}>
         <span class="round-tag">Runde {g.round + 1}{g.roundCount > 1 ? ` von ${g.roundCount}` : ''}</span>
-        {g.elim?.style === 'lives' && <span class="round-tag elim-tag">Runde {g.elim.round}: Frage {Math.min(g.elim.perRound, (g.elim.asked[g.chooser] ?? 0) + 1)} von {g.elim.perRound} für jeden</span>}
-        {g.elim && g.elim.style !== 'lives' && <span class="round-tag elim-tag" title="Danach scheidet der Letzte aus">{g.elim.left === 1 ? 'Nach dieser Frage fliegt jemand' : `Noch ${g.elim.left} Fragen bis zum Rauswurf`}</span>}
+        {g.lives && <span class="round-tag elim-tag">Runde {g.elim.round}: Frage {Math.min(g.elim.perRound, (g.elim.asked[g.chooser] ?? 0) + 1)} von {g.elim.perRound} für jeden</span>}
+        {g.elim && !g.lives && <span class="round-tag elim-tag" title="Danach scheidet der Letzte aus">{g.elim.left === 1 ? 'Nach dieser Frage fliegt jemand' : `Noch ${g.elim.left} Fragen bis zum Rauswurf`}</span>}
         {S.you.role === 'player' && isOut(S.you.entity) && <strong class="out-note">Du bist ausgeschieden und schaust zu.</strong>}
         {chooser ? (
           mine ? <strong>{g.answerMode === 'chooser' ? 'Ihr seid dran: Wählt ein Feld und beantwortet es.' : 'Du bist dran: Wähle ein Feld.'}</strong> : <span><strong style={{ color: chooser.color }}>{chooser.name}</strong> {g.answerMode === 'chooser' ? 'wählt ein Feld und beantwortet es.' : 'wählt das nächste Feld.'}</span>
@@ -243,6 +243,39 @@ function Sound({ snd }) {
   );
 }
 
+/** Typed answers: whoever may answer types it, the moderator reads it and judges. */
+function TypedAnswer() {
+  const g = S.game;
+  const cur = g.cur;
+  const me = S.you;
+  const mayAnswer = me.role === 'player' && cur.answerers.includes(me.id);
+  const [text, setText] = useState('');
+  const send = (e) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    act.game('answer', { text: t });
+  };
+  const sent = cur.typed?.text;
+  if (mayAnswer) {
+    return (
+      <form class="typed" onSubmit={send}>
+        <label class="label" for="typed-answer">{entity(cur.answerEnt)?.members?.length > 1 ? 'Eure Antwort' : 'Deine Antwort'}</label>
+        <div class="typed-row">
+          <input id="typed-answer" value={text} maxLength={200} autoFocus autoComplete="off" placeholder="Antwort eintippen" onInput={(e) => setText(e.currentTarget.value)} />
+          <Btn kind="primary" type="submit" disabled={!text.trim()}>{sent ? 'Ändern' : 'Abschicken'}</Btn>
+        </div>
+        {sent && <small class="muted">Abgeschickt: „{sent}“. Der Moderator bewertet gleich.</small>}
+      </form>
+    );
+  }
+  return (
+    <p class="typed-status">
+      {isMod() && sent ? <>Getippt: <strong>{sent}</strong></> : cur.typedSent ? 'Die Antwort ist eingegangen.' : 'Die Antwort wird getippt …'}
+    </p>
+  );
+}
+
 function Clue() {
   const g = S.game;
   const cur = g.cur;
@@ -261,6 +294,12 @@ function Clue() {
         {cur.img && <img class="clue-img" src={imageSrc(cur.img)} alt="" />}
         {cur.snd && <Sound snd={cur.snd} />}
         {cur.q && <p class="clue-text">{cur.q}</p>}
+        {S.lobby.settings.typedAnswers && (g.phase === 'answering' || g.phase === 'dd_answer') && <TypedAnswer key={`${cur.c}-${cur.r}-${cur.attempts.length}`} />}
+        {reveal && cur.attempts.some((a) => a.text) && (
+          <ul class="attempt-list">
+            {cur.attempts.filter((a) => a.text).map((a, i) => <li key={i} class={a.correct ? 'ok' : 'bad'}><strong>{entName(a.ent)}</strong> tippte „{a.text}“ <span>{a.correct ? '✓' : '✗'}</span></li>)}
+          </ul>
+        )}
         {reveal && (
           <div class="clue-answer">
             <span class="label">Antwort</span>
@@ -342,13 +381,92 @@ function Ranking({ final }) {
   );
 }
 
+function Vote() {
+  const g = S.game;
+  const v = g.vote;
+  const myEnt = S.you.role === 'player' ? S.you.entity : null;
+  const canVote = !!myEnt && !isOut(myEnt) && v.eligible.includes(S.you.id);
+  const options = S.lobby.entities.filter((e) => !isOut(e.id) && e.id !== myEnt);
+  const tally = (ent) => {
+    const mine = v.log.filter((x) => x.ent === ent);
+    return { right: mine.filter((x) => x.correct).length, all: mine.length };
+  };
+  return (
+    <div class="interlude vote">
+      <span class="label">Runde {g.elim.round} ist vorbei</span>
+      <h2>Wer war der Dümmste?</h2>
+      <p class="muted">
+        {canVote
+          ? `Stimme für einen anderen. Wer die meisten Stimmen hat, verliert ein Leben.${v.mine ? ' Du kannst deine Stimme noch ändern.' : ''}`
+          : isMod() ? 'Die Spieler stimmen ab. Wenn alle fertig sind, wertest du aus.' : 'Die Spieler stimmen gerade ab.'}
+      </p>
+      <ul class="vote-list">
+        {options.map((e) => {
+          const t = tally(e.id);
+          return (
+            <li key={e.id}>
+              <button type="button" class={`vote-opt ${v.mine === e.id ? 'on' : ''}`} style={{ '--c': e.color }} disabled={!canVote} aria-pressed={v.mine === e.id} onClick={() => act.game('vote', { ent: e.id })}>
+                <strong>{e.name}</strong>
+                <small>{t.right} von {t.all} richtig</small>
+                <Hearts ent={e.id} />
+              </button>
+            </li>
+          );
+        })}
+        {!options.length && <li class="muted">Es gibt niemanden, für den du stimmen kannst.</li>}
+      </ul>
+      <p class="muted">{v.voted.length} von {v.eligible.length} haben abgestimmt.</p>
+      {!!v.log.length && (
+        <details class="vote-log">
+          <summary>Die Fragen dieser Runde</summary>
+          <ol>
+            {v.log.map((x, i) => (
+              <li key={i} class={x.correct ? 'ok' : 'bad'}>
+                <span class="who">{entName(x.ent)}</span> <span class="what">{x.q}</span>
+                <span class="ans">Antwort: {x.a}{x.text ? ` · gegeben: ${x.text}` : ''}</span>
+                <span class="mark">{x.correct ? '✓' : '✗'}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function Elim() {
   const g = S.game;
   const last = g.elim.last;
   const victim = last?.victim ? entity(last.victim) : null;
   const tie = (last?.tie ?? []).map((id) => entity(id)?.name).filter(Boolean);
   const left = S.lobby.entities.filter((e) => !isOut(e.id)).length;
-  const livesStyle = g.elim.style === 'lives';
+  const livesStyle = g.elim.style !== 'points';
+  const nameList = (ids) => (ids ?? []).map((id) => entity(id)?.name).filter(Boolean).join(' und ');
+  if (last?.style === 'vote') {
+    const rows = Object.entries(last.counts ?? {}).sort((a, b) => b[1] - a[1]);
+    const votersOf = (ent) => Object.entries(last.cast ?? {}).filter(([, e]) => e === ent).map(([pid]) => member(pid)?.name).filter(Boolean).join(', ');
+    return (
+      <div class="interlude elim">
+        <span class="label">Abstimmung nach Runde {last.round}</span>
+        <h2>{last.losers.length ? `${nameList(last.losers)} ${last.losers.length > 1 ? 'verlieren' : 'verliert'} ein Leben` : 'Keine Stimmen, niemand verliert ein Leben'}</h2>
+        {last.draw && <p class="muted">Gleich viele Stimmen und gleich viele Punkte, deshalb trifft es alle.</p>}
+        {!!rows.length && (
+          <ul class="vote-result">
+            {rows.map(([ent, n]) => (
+              <li key={ent} class={last.losers.includes(ent) ? 'lost' : ''} style={{ '--c': entity(ent)?.color }}>
+                <strong>{entity(ent)?.name}</strong>
+                <span>{n} {n === 1 ? 'Stimme' : 'Stimmen'}</span>
+                <small>{votersOf(ent)}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!!last.out?.length && <p class="out-note">{nameList(last.out)} {last.out.length > 1 ? 'sind' : 'ist'} raus.</p>}
+        <Ranking />
+        {!isMod() && <p class="stage-note"><span class="pulse" />Der Moderator macht gleich weiter.</p>}
+      </div>
+    );
+  }
   return (
     <div class="interlude elim">
       {livesStyle && last?.out?.length ? (
@@ -535,6 +653,7 @@ export function Stage() {
   if (g.phase === 'board') content = <Board />;
   else if (g.phase === 'round_end') content = <RoundEnd />;
   else if (g.phase === 'elim') content = <Elim />;
+  else if (g.phase === 'vote') content = <Vote />;
   else if (g.phase === 'ended') content = <Ended />;
   else if (g.phase.startsWith('final')) content = <FinalStage />;
   else content = <Clue />;
@@ -600,6 +719,7 @@ function ModControls() {
       else if (p === 'final_reveal' && k === 'KeyF') act.game('finalJudge', { correct: false });
       else if (p === 'clue' && k === 'KeyB') act.game('openBuzz');
       else if ((p === 'reveal' || p === 'round_end' || p === 'elim') && (k === 'KeyN' || k === 'Enter')) act.game('next');
+      else if (p === 'vote' && (k === 'KeyN' || k === 'Enter')) act.game('closeVote');
       else if ((p === 'clue' || p === 'buzz_open' || p === 'answering' || p === 'dd_answer') && k === 'KeyA') act.game('reveal');
       else return;
       ev.preventDefault();
@@ -632,11 +752,21 @@ function ModControls() {
       </div>
     );
   }
+  if (g.phase === 'vote') {
+    const v = g.vote;
+    return (
+      <div class="mod-now">
+        <p class="mod-hint live"><span class="pulse" />{v.voted.length} von {v.eligible.length} haben abgestimmt.</p>
+        <Btn kind="primary" size="lg" icon="check" onClick={() => act.game('closeVote')}>Abstimmung auswerten<kbd>N</kbd></Btn>
+        <small class="muted">Wer noch nicht abgestimmt hat, zählt nicht mit.</small>
+      </div>
+    );
+  }
   if (g.phase === 'elim') {
     const lastElim = g.elim.last;
     const v = lastElim?.victim ? entName(lastElim.victim) : null;
-    const text = g.elim.style === 'lives'
-      ? (lastElim?.out?.length ? `${lastElim.out.map(entName).join(' und ')} hat keine Leben mehr und ist raus.` : `Runde ${lastElim?.round} ist geschafft.`)
+    const text = g.elim.style !== 'points'
+      ? (lastElim?.style === 'vote' ? (lastElim.losers?.length ? `${lastElim.losers.map(entName).join(' und ')} verliert ein Leben.` : 'Niemand hat Stimmen bekommen.') + (lastElim.out?.length ? ` ${lastElim.out.map(entName).join(' und ')} ist raus.` : '') : lastElim?.out?.length ? `${lastElim.out.map(entName).join(' und ')} hat keine Leben mehr und ist raus.` : `Runde ${lastElim?.round} ist geschafft.`)
       : (v ? `${v} scheidet aus.` : 'Gleichstand: diesmal fliegt niemand.');
     return (
       <div class="mod-now">
@@ -709,6 +839,7 @@ function ModControls() {
           <div class="mod-who">
             <span class="label">{g.phase === 'dd_answer' ? `Risiko · Einsatz ${fmtScore(cur.wager)}` : cur.teamAnswer ? 'Das wählende Team antwortet' : 'Antwortet jetzt'}</span>
             <strong>{cur.teamAnswer ? entName(cur.answerEnt) : who?.name ?? entName(cur.ddEnt)}</strong>
+            {S.lobby.settings.typedAnswers && <div class="mod-typed"><span class="label">Getippte Antwort</span><strong>{cur.typed?.text ?? 'noch nichts abgeschickt'}</strong></div>}
             {cur.teamAnswer && cur.answerers.length > 1 && <small class="muted">{cur.answerers.map((id) => member(id)?.name).filter(Boolean).join(', ')}</small>}
             {cur.buzzOrder.length > 1 && <small class="muted">Danach: {cur.buzzOrder.slice(1).map((b) => `${member(b.id)?.name} +${b.d} ms`).join(', ')}</small>}
           </div>

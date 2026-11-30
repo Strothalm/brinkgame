@@ -182,17 +182,20 @@ mit einem Klick laden.
 ### Der Dümmste fliegt
 
 Eine Spielart für zwischendurch, einzuschalten in der Lobby unter **Regeln, Spielart**. Wer ausscheidet, schaut nur noch zu.
-Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt. Es gibt zwei Arten, rauszufliegen:
+Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt. Es gibt drei Arten, rauszufliegen:
 
-**Leben verlieren (Standard, nach dem Vorbild von Schmobin)**
+**Abstimmung (Standard)**
 - Jeder bekommt **Leben**. Wie viele (1 bis 5, normal 2), stellt der Moderator vor dem Start ein.
-- Alle werden **strikt der Reihe nach** drangenommen. Wer an der Reihe ist, wählt ein Feld und beantwortet es selbst.
-  Eine **Runde** besteht aus zwei Fragen pro Spieler: bei A, B, C also A, B, C, A, B, C.
-- Eine **falsche Antwort kostet ein Leben**, eine richtige gibt die Punkte. Klauen gibt es in dieser Spielart nicht.
-- Wer kein Leben mehr hat, ist raus. Nach jeder Runde gibt es einen Zwischenbildschirm mit den Leben.
-- Der Moderator kann Leben im Tab **Punkte** korrigieren. „Rückgängig“ nimmt auch einen Rauswurf oder ein verlorenes
-  Leben zurück.
-- Sieger ist, wer übrig bleibt. Läuft das Board vorher aus, gewinnt, wer die meisten Leben hat, dann die meisten Punkte.
+- Alle werden **strikt der Reihe nach** drangenommen. Wer an der Reihe ist, wählt ein Feld und beantwortet es selbst, der Moderator
+  bewertet. Eine **Runde** besteht aus zwei Fragen pro Spieler: bei A, B, C also A, B, C, A, B, C. Klauen gibt es nicht.
+- Nach jeder Runde **stimmen alle Spieler ab**, wer der Dümmste war. Niemand stimmt für sich selbst (oder das eigene Team).
+  Beim Abstimmen sehen alle, wie jeder in dieser Runde abgeschnitten hat, und können die Fragen der Runde aufklappen.
+- Der Moderator wertet die Abstimmung aus. Wer die meisten Stimmen hat, verliert ein Leben. Bei Gleichstand verliert, wer
+  weniger Punkte hat, und bei gleichen Punkten verlieren alle Beteiligten. Ohne eine einzige Stimme passiert nichts.
+  Wer noch nicht abgestimmt hat, zählt nicht mit. Stimmen sind erst nach der Auswertung sichtbar, dann auch, wer wen gewählt hat.
+
+**Falsche Antwort**
+- Wie oben, aber ohne Abstimmung: Eine **falsche Antwort kostet ein Leben**, eine richtige gibt die Punkte.
 
 **Wenigste Punkte**
 - Nach einer festen Zahl von Fragen scheidet das Team oder der Spieler mit den **wenigsten Punkten** aus. Die Zahl (2 bis 10)
@@ -200,16 +203,37 @@ Wer am Ende übrig bleibt, gewinnt. Das Finale entfällt. Es gibt zwei Arten, ra
 - **Gleichstand:** Es fliegt, wer weniger richtig geantwortet hat, danach, wer mehr falsch geantwortet hat. Ist es dann noch
   gleich, fliegt diesmal niemand, und die nächste Frage entscheidet.
 
-**In beiden Arten**
-- Wer ausgeschieden ist, kann nicht mehr wählen, buzzern oder klauen. Kamera und Sprache bleiben an. Wer nicht möchte, dass
-  Ausgeschiedene weiter mitreden, kann in der Kameraleiste auf den Spieler klicken und **Für alle stummschalten** wählen.
+**In allen Arten**
+- Wer ausgeschieden ist, kann nicht mehr wählen, buzzern, klauen oder abstimmen. Kamera und Sprache bleiben an. Wer nicht möchte,
+  dass Ausgeschiedene weiter mitreden, kann in der Kameraleiste auf den Spieler klicken und **Für alle stummschalten** wählen.
+- Bei den Arten mit Leben bleibt die Reihenfolge auch beim Wechsel auf das nächste Board gleich. Der Moderator kann Leben im Tab
+  **Punkte** korrigieren (mindestens ein Leben bleibt). „Rückgängig“ nimmt auch eine Auswertung oder einen Rauswurf zurück.
 - Ein Spieler, der nach dem Start vom Moderator zum Spieler gemacht wird, oder wer mitten im Spiel das Team wechselt, zählt
   als ausgeschieden.
 - Mindestens zwei Spieler oder Teams sind nötig.
-- Tests: `node tools/e2e-elim.cjs "" lives` und `node tools/e2e-elim.cjs "" points`.
 
-Eine Abstimmung der Spieler darüber, wer rausfliegt, gibt es nicht. Das Format auf Schmobins Seite ist nur grob beschrieben,
-Reihenfolge, zwei Fragen pro Runde und die Leben stammen aus den Vorgaben des Spielleiters.
+### Online ohne Sprachchat: Antworten tippen
+
+In der Lobby unter **Regeln, Buzzer und Wertung** gibt es **Antworten tippen statt sprechen**. Das ist für Runden ohne Sprachchat,
+zum Beispiel online ohne Discord. Der Moderator stellt es vor dem Start ein, alle sehen es in der Zusammenfassung.
+
+- Wer antworten darf (bei einem Team alle Mitglieder), bekommt ein Eingabefeld und schickt die Antwort mit Enter ab. Bis der
+  Moderator bewertet, lässt sich die Antwort ändern, die letzte zählt.
+- Der **Moderator sieht die Antwort sofort** neben den Knöpfen Richtig und Falsch und bewertet wie sonst auch (Tasten `R` und `F`).
+- Die anderen Spieler sehen zuerst nur „Die Antwort ist eingegangen“. Nach der Bewertung steht die getippte Antwort für alle da,
+  auch die falschen Versuche beim Klauen.
+- Schließt der Moderator eine Frage mit „Auflösen“, ohne zu bewerten, wird die getippte Antwort verworfen.
+- Die Sprachfunktion der App bleibt daneben bestehen und lässt sich stummschalten. Das Mikrofon wird beim Betreten der Lobby
+  weiterhin angefragt.
+- Funktioniert in allen Spielarten, auch bei Risiko-Feldern. Das Finale hat seine eigene getippte Antwort.
+
+### Tests
+
+- `node tools/e2e-elim.cjs "" points`, `"" lives`: Browser-Test der beiden Rauswurf-Arten.
+- `node tools/e2e-online.cjs`: Browser-Test mit getippten Antworten und Abstimmung bis zum Sieger.
+- `node tools/fuzz-game.mjs 1500 vote` (auch `lives`, `points`, `off`): Zufallsprüfung der Spiellogik ohne Netzwerk. Tausende
+  Spiele mit zufälligen Aktionen, nach jedem Schritt werden feste Regeln geprüft (Reihenfolge, Leben, Rückgängig stellt den
+  Zustand exakt her, keine Abstürze). Mit gesteuerter Uhr, also wiederholbar: Dieselbe Zahl liefert dasselbe Spiel.
 
 ## 3b. Aussehen
 

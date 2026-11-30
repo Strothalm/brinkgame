@@ -19,9 +19,10 @@ export const DEFAULT_SETTINGS = {
   rebuzz: true,
   anticheat: false,
   elimination: false, // "Der Dümmste fliegt": nach einigen Fragen scheidet der Letzte aus
-  elimStyle: 'lives', // 'lives' = Leben verlieren (jeder beantwortet reihum zwei Fragen pro Runde), 'points' = wenigste Punkte
+  elimStyle: 'vote', // 'vote' = nach jeder Runde stimmen die Spieler ab, 'lives' = falsche Antwort kostet ein Leben, 'points' = wenigste Punkte
   lives: 2, // Leben pro Spieler, stellt der Moderator vor dem Spiel ein
   elimEvery: 0, // nur bei 'points': alle wie viele Fragen (0 = automatisch)
+  typedAnswers: false, // Antworten tippen statt sprechen (zum Beispiel online ohne Discord)
   duck: 20,
   packs: [],
 };
@@ -49,7 +50,7 @@ function sanitizeSettings(prev, patch) {
   if (!patch || typeof patch !== 'object') return s;
   if (patch.mode === 'mixed' || patch.mode === 'solo') s.mode = patch.mode;
   if (patch.answerMode === 'chooser' || patch.answerMode === 'buzzer') s.answerMode = patch.answerMode;
-  for (const key of ['teamsLocked', 'dailyDoubles', 'final', 'negative', 'teamLockout', 'rebuzz', 'anticheat', 'elimination']) {
+  for (const key of ['teamsLocked', 'dailyDoubles', 'final', 'negative', 'teamLockout', 'rebuzz', 'anticheat', 'elimination', 'typedAnswers']) {
     if (typeof patch[key] === 'boolean') s[key] = patch[key];
   }
   if ('maxPlayers' in patch) s.maxPlayers = clampInt(patch.maxPlayers, 1, 20, 20);
@@ -59,7 +60,7 @@ function sanitizeSettings(prev, patch) {
   if ('buzzTime' in patch) s.buzzTime = clampInt(patch.buzzTime, 0, 120, 15);
   if ('answerTime' in patch) s.answerTime = clampInt(patch.answerTime, 0, 120, 0);
   if ('finalTime' in patch) s.finalTime = clampInt(patch.finalTime, 0, 300, 45);
-  if (patch.elimStyle === 'lives' || patch.elimStyle === 'points') s.elimStyle = patch.elimStyle;
+  if (['vote', 'lives', 'points'].includes(patch.elimStyle)) s.elimStyle = patch.elimStyle;
   if ('lives' in patch) s.lives = clampInt(patch.lives, 1, 5, 2);
   if ('elimEvery' in patch) s.elimEvery = clampInt(patch.elimEvery, 0, 10, 0);
   if ('duck' in patch) s.duck = clampInt(patch.duck, 0, 100, 20);
@@ -542,6 +543,9 @@ export class Lobby {
       case 'finalJudge': return game.finalJudge(a, !!args.correct);
       case 'adjust': return game.adjust(a, String(args.ent ?? ''), args.delta);
       case 'adjustLives': return game.adjustLives(a, String(args.ent ?? ''), args.delta);
+      case 'vote': return game.vote(a, String(args.ent ?? ''));
+      case 'closeVote': return game.closeVote(a);
+      case 'answer': return game.answerText(a, args.text);
       case 'setChooser': return game.setChooser(a, String(args.ent ?? ''));
       case 'undo': return game.undo(a);
       case 'pause': this.autoPaused = false; return game.pause(a, !!args.on);

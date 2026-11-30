@@ -29,6 +29,9 @@
   .board-wrap { flex: none; }
   .board { flex: none; min-height: 50dvh; }
   .clue-stage { flex: none; }
+  /* Zwischenbildschirme (Rangliste, Abstimmung, Rauswurf, Endstand) brauchen eigene Höhe, die Bühne hat keine feste */
+  .interlude { flex: none; min-height: 55dvh; overflow: visible; padding: 0.6rem 0; }
+  .interlude p { text-align: center; }
   .clue-card { flex: none; min-height: 32dvh; }
   .modpanel { width: auto; flex: none; max-height: none; }
   .board { overflow-x: auto; grid-template-columns: repeat(var(--cols), minmax(5.6rem, 1fr)); -webkit-overflow-scrolling: touch; }

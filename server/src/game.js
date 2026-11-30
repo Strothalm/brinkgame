@@ -120,10 +120,11 @@ export class Game {
     this.lives = null;
     this.elim = null;
     if (settings.elimination && settings.elimStyle !== 'points') {
-      // lives: everybody answers their own clue in turn, a wrong answer costs one life, no life left = out
+      // lives: everybody answers their own clue in turn, two clues each per round, no life left = out.
+      // 'vote': after every round the players vote who loses a life. 'lives': a wrong answer costs a life.
       this.s = { ...settings, answerMode: 'chooser', rebuzz: false };
       this.lives = Object.fromEntries(ents.map((e) => [e.id, settings.lives]));
-      this.elim = { style: 'lives', every: 0, played: 0, round: 1, asked: {}, last: null };
+      this.elim = { style: settings.elimStyle === 'lives' ? 'lives' : 'vote', every: 0, played: 0, round: 1, asked: {}, votes: {}, log: [], last: null };
     } else if (settings.elimination) {
       const total = this.rounds.reduce((n, r) => n + r.cats.length * r.rows, 0);
       const auto = Math.max(1, Math.min(6, Math.floor(total / Math.max(1, ents.length - 1))));
@@ -270,6 +271,7 @@ export class Game {
     cur.teamAnswer = true;
     cur.answerers = [lead, ...ent.members.filter((m) => m !== lead)];
     cur.buzzOrder = [];
+    cur.typed = null;
     cur.answerDeadline = this.s.answerTime > 0 ? Date.now() + this.s.answerTime * 1000 : 0;
     this.phase = 'answering';
   }
@@ -285,6 +287,7 @@ export class Game {
     const clue = this._clue();
     clue.used = true;
     clue.result = winnerEnt ?? 'none';
+    this.cur.typed = null; // closed without a judgement: an answer that was typed but not judged is dropped
     this.cur.winner = winnerPid;
     this.cur.winnerEnt = winnerEnt;
     this.cur.buzzer = null;
@@ -295,7 +298,7 @@ export class Game {
 
   /** Lives style: a wrong answer costs one life. The entity only leaves when the clue is closed. */
   _loseLife(ent) {
-    if (!this.lives || !(ent in this.lives)) return;
+    if (this.elim?.style !== 'lives' || !(ent in this.lives)) return;
     this.lives[ent] = Math.max(0, this.lives[ent] - 1);
     this.cur.lifeLost = ent;
   }
@@ -304,24 +307,98 @@ export class Game {
    * Lives style, after every clue: whoever has no life left leaves, and when everybody still in has answered
    * their clues for this round the round is over. Both are announced on the elimination screen.
    */
-  _afterLivesClue(picked) {
+  _afterLivesClue(picked, done) {
     const e = this.elim;
     e.asked[picked] = (e.asked[picked] ?? 0) + 1;
+    // what was asked in this round, shown to everybody when they vote
+    if (done) {
+      const cat = this.rounds[this.round].cats[done.c];
+      const clue = cat.clues[done.r];
+      const last = done.attempts[done.attempts.length - 1];
+      e.log.push({ ent: picked, cat: cat.title, value: done.value, q: clue.q, a: clue.a, correct: done.winnerEnt === picked, text: last?.text ?? '' });
+    }
     const dead = this._ents().filter((x) => (this.lives[x.id] ?? 0) <= 0).map((x) => x.id);
     this.out.push(...dead);
     const active = this._ents();
     const roundDone = active.length > 0 && active.every((x) => (e.asked[x.id] ?? 0) >= LIVES_QUESTIONS_PER_ROUND);
+    if (e.style === 'vote' && roundDone && active.length >= 2) {
+      // everybody had their clues: the players vote who is the dumbest
+      e.votes = {};
+      if (this.out.includes(this.chooser)) this.chooser = this._nextActive(this.chooser) ?? this.chooser;
+      this.phase = 'vote';
+      return;
+    }
     if (!dead.length && !roundDone) {
       this.phase = this._roundDone() ? 'round_end' : 'board';
       return;
     }
-    e.last = { style: 'lives', out: dead, victim: dead[0] ?? null, tie: [], roundDone, round: e.round };
+    e.last = { style: e.style, out: dead, victim: dead[0] ?? null, tie: [], roundDone, round: e.round };
     if (roundDone) {
       e.round++;
       e.asked = {};
+      e.log = [];
     }
     if (this.out.includes(this.chooser)) this.chooser = this._nextActive(this.chooser) ?? this.chooser;
     this.phase = 'elim';
+  }
+
+  /** Connected players of the teams and players who are still in: they may vote. */
+  _voters() {
+    return this._ents().flatMap((e) => e.members).filter((pid) => this.ctx.isConnected(pid));
+  }
+
+  vote(actor, ent) {
+    if (this.phase !== 'vote') return err('phase');
+    if (this.paused) return err('paused');
+    if (actor.role !== 'player') return err('role');
+    const mine = this.ctx.entityOf(actor.id);
+    if (!mine || this._isOut(mine)) return err('eliminated');
+    if (ent === mine) return err('self');
+    if (!this._ents().some((e) => e.id === ent)) return err('entity');
+    this.elim.votes[actor.id] = ent;
+    this._changed('vote');
+    return ok();
+  }
+
+  /** The moderator closes the vote. Most votes loses a life, on a tie the one with fewer points, then all of them. */
+  closeVote(actor) {
+    if (!this._isMod(actor)) return err('role');
+    if (this.phase !== 'vote') return err('phase');
+    this._snap();
+    const e = this.elim;
+    const active = this._ents();
+    const ids = new Set(active.map((x) => x.id));
+    const voters = new Set(active.flatMap((x) => x.members));
+    const counts = {};
+    const cast = {};
+    for (const [pid, ent] of Object.entries(e.votes)) {
+      if (!voters.has(pid) || !ids.has(ent) || this.ctx.entityOf(pid) === ent) continue;
+      counts[ent] = (counts[ent] ?? 0) + 1;
+      cast[pid] = ent;
+    }
+    let losers = [];
+    const max = Math.max(0, ...Object.values(counts));
+    let tie = false;
+    if (max > 0) {
+      losers = Object.keys(counts).filter((id) => counts[id] === max);
+      if (losers.length > 1) {
+        const low = Math.min(...losers.map((id) => this._score(id)));
+        losers = losers.filter((id) => this._score(id) === low);
+        tie = losers.length > 1;
+      }
+    }
+    for (const id of losers) this.lives[id] = Math.max(0, this.lives[id] - 1);
+    const dead = this._ents().filter((x) => (this.lives[x.id] ?? 0) <= 0).map((x) => x.id);
+    this.out.push(...dead);
+    e.last = { style: 'vote', round: e.round, counts, cast, losers, draw: tie, tie: [], out: dead, victim: dead[0] ?? null, roundDone: true, log: e.log };
+    e.round++;
+    e.asked = {};
+    e.votes = {};
+    e.log = [];
+    if (this.out.includes(this.chooser)) this.chooser = this._nextActive(this.chooser) ?? this.chooser;
+    this.phase = 'elim';
+    this._changed('vote_result');
+    return ok();
   }
 
   /**
@@ -393,6 +470,7 @@ export class Game {
       buzzOrder: [],
       wager: 0,
       lifeLost: null,
+      typed: null,
       ddEnt: null,
       winner: null,
       winnerEnt: null,
@@ -473,6 +551,7 @@ export class Game {
     cur.buzzerEnt = first.ent;
     cur.answerers = [first.id];
     cur.buzzOrder = win.cands.map((x) => ({ id: x.id, d: Math.round(x.t - first.t) }));
+    cur.typed = null;
     cur.answerDeadline = this.s.answerTime > 0 ? Date.now() + this.s.answerTime * 1000 : 0;
     this._stat(first.id).buzzes++;
     this.phase = 'answering';
@@ -491,7 +570,8 @@ export class Game {
         this._add(ent, cur.value);
         st.correct++;
         st.points += cur.value;
-        cur.attempts.push({ id: pid, ent, correct: true });
+        cur.attempts.push({ id: pid, ent, correct: true, text: cur.typed?.text ?? '' });
+        cur.typed = null;
         if (this.s.answerMode !== 'chooser') this.chooser = ent;
         this._toReveal(ent, pid);
       } else {
@@ -501,7 +581,8 @@ export class Game {
         }
         st.wrong++;
         this._loseLife(ent);
-        cur.attempts.push({ id: pid, ent, correct: false });
+        cur.attempts.push({ id: pid, ent, correct: false, text: cur.typed?.text ?? '' });
+        cur.typed = null;
         if (this.s.teamLockout || cur.teamAnswer) cur.lockedEnt.push(ent);
         else cur.lockedPl.push(pid);
         if (this.s.rebuzz && this._anyEligible()) this._openBuzz();
@@ -522,13 +603,28 @@ export class Game {
         else st.wrong++;
         st.points += delta;
       }
-      cur.attempts.push({ id: pid, ent, correct });
+      cur.attempts.push({ id: pid, ent, correct, text: cur.typed?.text ?? '' });
+      cur.typed = null;
       if (!correct) this._loseLife(ent);
       this._toReveal(correct ? ent : null, correct ? pid : null);
       this._changed(correct ? 'correct' : 'wrong');
       return ok();
     }
     return err('phase');
+  }
+
+  /** Typed answers (play without voice chat): whoever may answer types it, the moderator reads it and judges. */
+  answerText(actor, text) {
+    if (!this.s.typedAnswers) return err('not_typed');
+    if (this.paused) return err('paused');
+    if (actor.role !== 'player') return err('role');
+    if (this.phase !== 'answering' && this.phase !== 'dd_answer') return err('phase');
+    if (!this.cur.answerers.includes(actor.id)) return err('not_yours');
+    const clean = cleanText(text, 200);
+    if (!clean) return err('empty');
+    this.cur.typed = { text: clean, by: actor.id };
+    this._changed('typed');
+    return ok();
   }
 
   wager(actor, amount, forEnt) {
@@ -545,6 +641,7 @@ export class Game {
     cur.wager = clampInt(amount, 100, max, 100);
     // whoever belongs to the entity may answer; the captain is highlighted
     cur.answerers = entity ? [entity.captainId, ...entity.members.filter((m) => m !== entity.captainId)] : [];
+    cur.typed = null;
     cur.answerDeadline = this.s.answerTime > 0 ? Date.now() + this.s.answerTime * 1000 : 0;
     this.phase = 'dd_answer';
     this._changed('wager');
@@ -577,10 +674,11 @@ export class Game {
     if (!this._isMod(actor)) return err('role');
     if (this.phase === 'reveal') {
       this._snap();
-      const picked = this.cur?.pickedEnt;
+      const done = this.cur;
+      const picked = done?.pickedEnt;
       this.cur = null;
       if (this.s.answerMode === 'chooser') this._rotate(picked);
-      if (this.elim?.style === 'lives') this._afterLivesClue(picked);
+      if (this.lives) this._afterLivesClue(picked, done);
       else if (this.elim && this._ents().length >= 2 && ++this.elim.played >= this.elim.every) this._eliminate();
       else this.phase = this._roundDone() ? 'round_end' : 'board';
       this._changed('next');
@@ -600,7 +698,8 @@ export class Game {
         this.phase = 'board';
         // the trailing entity opens the next round
         const ents = this._ents();
-        if (ents.length) this.chooser = ents.slice().sort((a, b) => this._score(a.id) - this._score(b.id))[0].id;
+        // with lives the order of turns never changes, otherwise the trailing entity opens the next round
+        if (ents.length && !this.lives) this.chooser = ents.slice().sort((a, b) => this._score(a.id) - this._score(b.id))[0].id;
       } else if (this.final) {
         this._startFinal();
       } else {
@@ -727,7 +826,8 @@ export class Game {
     if (!this.lives) return err('no_lives');
     if (!this._ents().some((e) => e.id === ent)) return err('entity');
     this._snap();
-    this.lives[ent] = clampInt((this.lives[ent] ?? 0) + clampInt(delta, -5, 5, 0), 0, 9, 0);
+    // a correction tool, not a way to throw somebody out: at least one life stays
+    this.lives[ent] = clampInt((this.lives[ent] ?? 1) + clampInt(delta, -5, 5, 0), 1, 9, 1);
     this._changed('lives');
     return ok();
   }
@@ -874,6 +974,9 @@ export class Game {
         winner: this.cur.winner,
         winnerEnt: this.cur.winnerEnt,
         lifeLost: this.cur.lifeLost,
+        // the typed answer is only for the moderator and the answering team until it is judged
+        typed: this.cur.typed && (mod || this.ctx.entityOf(viewerId) === (this.cur.buzzerEnt ?? this.cur.ddEnt)) ? this.cur.typed : null,
+        typedSent: !!this.cur.typed,
       };
     }
     let fin = null;
@@ -922,6 +1025,14 @@ export class Game {
           }
         : null,
       lives: this.lives,
+      vote: this.phase === 'vote' && this.elim
+        ? {
+            eligible: this._voters(),
+            voted: Object.keys(this.elim.votes).filter((pid) => this._voters().includes(pid)),
+            mine: this.elim.votes[viewerId] ?? null,
+            log: this.elim.log,
+          }
+        : null,
       board,
       scores: this.scores,
       stats: this.stats,

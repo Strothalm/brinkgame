@@ -810,3 +810,277 @@ test('lives: undo, daily double, moderator correction and settings', async (t) =
   await sleep(30);
   assert.deepEqual(mod.game.elim.out, [B], 'the only life is gone after the wrong answer');
 });
+
+// ---------- Abstimmung ----------
+
+const VOTE = { ...LIVES, elimStyle: 'vote', lives: 1 };
+
+test('vote: after two clues each the players vote, the most votes loses a life', async (t) => {
+  const { mod, a, b, c } = await setup(t, VOTE);
+  const [A, B, C] = [`p_${a.id}`, `p_${b.id}`, `p_${c.id}`];
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.equal(mod.game.elim.style, 'vote');
+  await mod.do('setChooser', { ent: A });
+  await sleep(20);
+
+  // round one, strictly in turn: A B C A B C. Anna 300, Ben -300, Cem -100
+  const cells = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]];
+  const judged = [true, false, true, true, false, false];
+  const clients = [a, b, c, a, b, c];
+  for (let i = 0; i < 6; i++) {
+    assert.equal(mod.game.phase, 'board', `clue ${i + 1} starts on the board`);
+    assert.equal(mod.game.chooser, [A, B, C][i % 3], 'the order never changes');
+    await playClue(mod, clients[i], cells[i], judged[i]);
+    // a wrong answer costs no life in this style
+    assert.equal(mod.game.lives[B], 1);
+  }
+  assert.equal(mod.game.phase, 'vote');
+  assert.deepEqual([...mod.game.vote.eligible].sort(), [a.id, b.id, c.id].sort());
+  assert.deepEqual(mod.game.vote.voted, []);
+  assert.equal(mod.game.vote.log.length, 6, 'everybody can see what was asked this round');
+  assert.equal(mod.game.vote.log.filter((x) => x.correct).length, 3);
+
+  // voting rules
+  assert.equal((await a.do('vote', { ent: A })).error, 'self', 'nobody votes for themselves');
+  assert.equal((await a.do('vote', { ent: 'p_gibt_es_nicht' })).error, 'entity');
+  assert.equal((await mod.do('vote', { ent: B })).error, 'role', 'the moderator does not vote');
+  assert.equal((await a.do('vote', { ent: B })).ok, true);
+  assert.equal((await b.do('vote', { ent: C })).ok, true);
+  assert.equal((await c.do('vote', { ent: A })).ok, true);
+  assert.equal((await c.do('vote', { ent: B })).ok, true, 'a vote can be changed until the moderator closes');
+  await sleep(40);
+  assert.equal(c.game.vote.mine, B);
+  assert.equal(a.game.vote.mine, B);
+  assert.equal(b.game.vote.mine, C);
+  assert.equal(a.game.vote.voted.length, 3);
+  assert.equal(a.game.vote.counts, undefined, 'the count stays secret');
+  assert.equal(a.game.cur, null);
+  assert.equal((await a.do('closeVote')).error, 'role');
+  assert.equal(mod.game.phase, 'vote', 'it only ends when the moderator says so');
+
+  assert.equal((await mod.do('closeVote')).ok, true);
+  await sleep(40);
+  assert.equal(mod.game.phase, 'elim');
+  const last = mod.game.elim.last;
+  assert.equal(last.style, 'vote');
+  assert.deepEqual(last.counts, { [B]: 2, [C]: 1 });
+  assert.deepEqual(last.losers, [B]);
+  assert.equal(last.draw, false);
+  assert.deepEqual(last.out, [B], 'Ben had one life and is out');
+  assert.equal(mod.game.lives[B], 0);
+  assert.deepEqual(last.cast, { [a.id]: B, [b.id]: C, [c.id]: B }, 'everybody sees who voted for whom');
+  assert.equal((await b.do('vote', { ent: A })).error, 'phase');
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'board');
+  assert.equal(mod.game.elim.round, 2);
+  assert.deepEqual(mod.game.elim.asked, {});
+  assert.equal(mod.game.chooser, A, 'the order goes on with Anna, Ben is skipped');
+
+  // round two with Anna and Cem: only they vote, each for the other, a draw is decided by the points
+  await playClue(mod, a, [0, 2], true);
+  await playClue(mod, c, [1, 2], false);
+  await playClue(mod, a, [2, 2], true);
+  await playClue(mod, c, [0, 3], false);
+  assert.equal(mod.game.phase, 'vote');
+  assert.deepEqual([...mod.game.vote.eligible].sort(), [a.id, c.id].sort(), 'Ben is out and does not vote');
+  assert.equal((await b.do('vote', { ent: A })).error, 'eliminated');
+  assert.equal((await a.do('vote', { ent: B })).error, 'entity', 'nobody votes for someone who is out');
+  await a.do('vote', { ent: C });
+  await c.do('vote', { ent: A });
+  await mod.do('closeVote');
+  await sleep(40);
+  assert.deepEqual(mod.game.elim.last.losers, [C], 'one vote each, so Cem with fewer points loses');
+  assert.equal(mod.game.elim.last.draw, false);
+  assert.deepEqual(mod.game.elim.out, [B, C]);
+  await mod.do('next');
+  await sleep(30);
+  assert.equal(mod.game.phase, 'ended', 'Anna is the last one');
+});
+
+test('vote: undo, nobody voted, and a draw that cannot be decided', async (t) => {
+  const { mod, a, b, c } = await setup(t, { ...VOTE, lives: 2 });
+  const [A, B, C] = [`p_${a.id}`, `p_${b.id}`, `p_${c.id}`];
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  await mod.do('setChooser', { ent: A });
+  await sleep(20);
+  // everybody answers right, so all have the same points
+  const cells = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]];
+  const clients = [a, b, c, a, b, c];
+  for (let i = 0; i < 6; i++) await playClue(mod, clients[i], [cells[i][0], cells[i][1] === 1 && i % 3 === 0 ? 0 : cells[i][1]].map((x, k) => (k === 1 ? [0, 1, 0, 1, 0, 1][i] : x)), true);
+  assert.equal(mod.game.phase, 'vote');
+
+  // nobody voted: nobody loses a life
+  assert.equal((await mod.do('closeVote')).ok, true);
+  await sleep(30);
+  assert.deepEqual(mod.game.elim.last.losers, []);
+  assert.deepEqual(mod.game.lives, { [A]: 2, [B]: 2, [C]: 2 });
+  // undo goes back to the vote with the votes kept
+  await a.do('vote', { ent: B });
+  assert.equal((await mod.do('undo')).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'vote');
+  assert.equal(mod.game.vote.voted.length, 0, 'the vote was empty when it was closed');
+
+  // a three way draw with equal points: everybody with the most votes loses a life
+  await a.do('vote', { ent: B });
+  await b.do('vote', { ent: C });
+  await c.do('vote', { ent: A });
+  await mod.do('closeVote');
+  await sleep(30);
+  assert.equal(mod.game.elim.last.draw, true);
+  assert.deepEqual([...mod.game.elim.last.losers].sort(), [A, B, C].sort());
+  assert.deepEqual(mod.game.lives, { [A]: 1, [B]: 1, [C]: 1 });
+  assert.equal((await mod.do('undo')).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'vote');
+  assert.deepEqual(mod.game.lives, { [A]: 2, [B]: 2, [C]: 2 }, 'undo gives the lives back');
+  assert.equal(mod.game.vote.voted.length, 3, 'and keeps the votes');
+});
+
+// ---------- getippte Antworten ----------
+
+const TYPED = { rounds: 1, cols: 3, dailyDoubles: false, final: false, buzzMode: 'instant', buzzTime: 0, answerMode: 'chooser', rebuzz: true, typedAnswers: true };
+
+test('typed answers: the answering team types, the moderator sees it, the others only after the judgement', async (t) => {
+  const { mod, a, b, c } = await setup(t, TYPED);
+  const team = await a.req('team.create', { name: 'Team A' });
+  await b.req('team.join', { teamId: team.teamId });
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  const teamEnt = `t_${team.teamId}`;
+  await mod.do('setChooser', { ent: teamEnt });
+  await sleep(20);
+  assert.equal((await a.do('answer', { text: 'zu früh' })).error, 'phase', 'before the clue nothing can be typed');
+  await a.do('pick', { c: 0, r: 0 });
+  await sleep(40);
+  assert.equal(mod.game.phase, 'answering');
+
+  assert.equal((await c.do('answer', { text: 'Rom' })).error, 'not_yours', 'only the answering team types');
+  assert.equal((await a.do('answer', { text: '   ' })).error, 'empty');
+  assert.equal((await mod.do('answer', { text: 'Rom' })).error, 'role');
+  assert.equal((await a.do('answer', { text: 'Rom' })).ok, true);
+  await sleep(40);
+  assert.equal(mod.game.cur.typed.text, 'Rom');
+  assert.equal(mod.game.cur.typed.by, a.id);
+  assert.equal(b.game.cur.typed.text, 'Rom', 'a teammate sees it too');
+  assert.equal(c.game.cur.typed, null, 'the others do not see the text yet');
+  assert.equal(c.game.cur.typedSent, true, 'but they see that an answer came in');
+
+  assert.equal((await b.do('answer', { text: 'Roma' })).ok, true, 'a teammate may change it, the last one counts');
+  await sleep(30);
+  assert.equal(mod.game.cur.typed.text, 'Roma');
+  assert.equal(mod.game.cur.typed.by, b.id);
+  assert.equal((await a.do('answer', { text: 'x'.repeat(300) })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.cur.typed.text.length, 200, 'long answers are cut');
+  await b.do('answer', { text: 'Roma' });
+
+  // wrong: the answer is kept with the attempt, the next one starts empty
+  await mod.do('judge', { correct: false });
+  await sleep(40);
+  assert.equal(mod.game.phase, 'buzz_open');
+  assert.equal(mod.game.cur.typed, null);
+  assert.equal(c.game.cur.attempts[0].text, 'Roma', 'a judged answer is public');
+  assert.equal((await c.do('answer', { text: 'zu früh' })).error, 'phase');
+  await c.do('buzz');
+  await sleep(150);
+  assert.equal(mod.game.phase, 'answering');
+  assert.equal((await a.do('answer', { text: 'Mailand' })).error, 'not_yours', 'the locked team cannot type any more');
+  assert.equal((await c.do('answer', { text: 'Mailand' })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.cur.typed.text, 'Mailand');
+  assert.equal(a.game.cur.typed, null);
+  await mod.do('judge', { correct: true });
+  await sleep(40);
+  assert.equal(mod.game.phase, 'reveal');
+  assert.deepEqual(a.game.cur.attempts.map((x) => x.text), ['Roma', 'Mailand']);
+  assert.equal(a.game.cur.typed, null);
+});
+
+test('typed answers: off by default, and a daily double can be answered by typing', async (t) => {
+  const off = await setup(t, { ...TYPED, typedAnswers: false, dailyDoubles: true });
+  await off.mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.equal(off.mod.state.lobby.settings.typedAnswers, false);
+  const dd = off.mod.game.board.flatMap((cat, ci) => cat.clues.map((k, ri) => ({ ci, ri, dd: k.dd }))).find((x) => x.dd);
+  await off.mod.do('setChooser', { ent: `p_${off.a.id}` });
+  await sleep(20);
+  await off.a.do('pick', { c: dd.ci, r: dd.ri });
+  await sleep(30);
+  await off.a.do('wager', { amount: 100 });
+  await sleep(30);
+  assert.equal(off.mod.game.phase, 'dd_answer');
+  assert.equal((await off.a.do('answer', { text: 'Rom' })).error, 'not_typed', 'the switch is off');
+});
+
+test('typed answers: daily double with typing switched on', async (t) => {
+  const { mod, a, b } = await setup(t, { ...TYPED, dailyDoubles: true });
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  assert.equal(mod.state.lobby.settings.typedAnswers, true);
+  const dd = mod.game.board.flatMap((cat, ci) => cat.clues.map((k, ri) => ({ ci, ri, dd: k.dd }))).find((x) => x.dd);
+  await mod.do('setChooser', { ent: `p_${a.id}` });
+  await sleep(20);
+  await a.do('pick', { c: dd.ci, r: dd.ri });
+  await sleep(30);
+  await a.do('wager', { amount: 100 });
+  await sleep(30);
+  assert.equal(mod.game.phase, 'dd_answer');
+  assert.equal((await b.do('answer', { text: 'Rom' })).error, 'not_yours');
+  assert.equal((await a.do('answer', { text: 'Paris' })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.cur.typed.text, 'Paris');
+  await mod.do('judge', { correct: true });
+  await sleep(30);
+  assert.equal(a.game.cur.attempts[0].text, 'Paris');
+  assert.equal(mod.game.cur.typed, null);
+});
+
+test('lives and vote: a new board round does not change the order of turns', async (t) => {
+  for (const elimStyle of ['lives', 'vote']) {
+    const { mod, a, b, c } = await setup(t, { ...LIVES, elimStyle, rounds: 2, lives: 3 });
+    const [A, B, C] = [`p_${a.id}`, `p_${b.id}`, `p_${c.id}`];
+    await mod.req('game.start', { board: makeBoard(2, 3) });
+    await sleep(30);
+    await mod.do('setChooser', { ent: A });
+    await sleep(20);
+    // Anna gets a lot of points, Ben is last: the usual rule would let Ben open the next round
+    await playClue(mod, a, [0, 4], true); // Anna +500
+    await playClue(mod, b, [0, 0], false); // Ben -100
+    assert.equal(mod.game.chooser, C);
+    assert.equal((await mod.do('endRound')).ok, true);
+    await sleep(30);
+    assert.equal(mod.game.phase, 'round_end');
+    assert.equal((await mod.do('next')).ok, true);
+    await sleep(30);
+    assert.equal(mod.game.phase, 'board');
+    assert.equal(mod.game.round, 1, 'second board');
+    assert.equal(mod.game.chooser, C, `${elimStyle}: Cem is next in line, not the one with the fewest points`);
+    void B;
+  }
+});
+
+test('typed answers: closing a clue without judging drops the typed answer', async (t) => {
+  const { mod, a, c } = await setup(t, TYPED);
+  await mod.req('game.start', { board: makeBoard() });
+  await sleep(30);
+  await mod.do('setChooser', { ent: `p_${a.id}` });
+  await sleep(20);
+  await a.do('pick', { c: 0, r: 0 });
+  await sleep(40);
+  assert.equal((await a.do('answer', { text: 'halbe Antwort' })).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.cur.typed.text, 'halbe Antwort');
+  assert.equal((await mod.do('reveal')).ok, true);
+  await sleep(30);
+  assert.equal(mod.game.phase, 'reveal');
+  for (const cl of [mod, a, c]) {
+    assert.equal(cl.game.cur.typed, null, 'nobody sees the unjudged answer any more');
+    assert.equal(cl.game.cur.typedSent, false);
+  }
+  assert.deepEqual(a.game.cur.attempts, []);
+  assert.equal((await a.do('answer', { text: 'zu spät' })).error, 'phase');
+});

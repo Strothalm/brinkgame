@@ -48,18 +48,19 @@ const phase = (page) => page.evaluate(() => document.querySelector('.interlude.e
     await mod.click('.panel-head.tabs >> text=Regeln');
     await mod.click('text=Der Dümmste fliegt');
     await mod.waitForSelector('text=So fliegt man raus');
-    if (style === 'points') {
+    if (style === 'lives') {
+      await mod.locator('.field:has-text("So fliegt man raus") .seg button', { hasText: 'Falsche Antwort' }).click();
+      await mod.waitForSelector('text=Leben pro Spieler');
+    } else if (style === 'points') {
       await mod.locator('.field:has-text("So fliegt man raus") .seg button', { hasText: 'Wenigste Punkte' }).click();
       await mod.waitForSelector('text=Es fliegt jemand alle');
-    } else {
-      await mod.waitForSelector('text=Leben pro Spieler');
     }
     if (style === 'points') await mod.locator('.field:has-text("Es fliegt jemand alle") .seg button', { hasText: /^2$/ }).click();
     await sleep(300);
     await shot(mod, '01-lobby-regel');
     await mod.click('.panel-head.tabs >> text=Pakete');
     const summary = await players[0].textContent('.summary');
-    check(style === 'points' ? /Der Dümmste fliegt\s*an, alle 2 Fragen/.test(summary) : /Der Dümmste fliegt\s*an, 2 Leben pro Spieler/.test(summary), 'Spieler sehen die Regel in der Zusammenfassung');
+    check(style === 'points' ? /Der Dümmste fliegt\s*an, alle 2 Fragen/.test(summary) : /Der Dümmste fliegt\s*an, falsche Antwort, 2 Leben/.test(summary), 'Spieler sehen die Regel in der Zusammenfassung');
     check(/Finale\s*entfällt/.test(summary), 'Finale steht auf "entfällt"');
     await mod.click('.panel-foot >> text=Spiel starten');
     await mod.waitForSelector('.board');
@@ -99,6 +100,8 @@ const phase = (page) => page.evaluate(() => document.querySelector('.interlude.e
         await sleep(350);
         continue;
       }
+      // Antwort ist aufgedeckt: weiter
+      if (await mod.locator('.mod-now >> text=Weiter').count()) { await mod.keyboard.press('KeyN'); await sleep(350); continue; }
       // ein Risiko-Feld oder eine offene Frage: der Moderator löst sie auf
       const resolve = mod.locator('.mod-now >> text=Auflösen');
       if (await resolve.count()) { await resolve.first().click(); await sleep(300); continue; }

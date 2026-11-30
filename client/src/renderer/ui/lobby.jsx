@@ -229,7 +229,7 @@ function PackPicker() {
 
 function Rules({ readOnly }) {
   const s = S.lobby.settings;
-  const livesOn = s.elimination && s.elimStyle === 'lives';
+  const livesOn = s.elimination && s.elimStyle !== 'points'; // with lives the chooser answers, there is no stealing
   const set = (patch) => act.lobby.settings(patch);
   const num = (key, min, max) => (e) => {
     const n = Math.min(max, Math.max(min, Math.round(Number(e.currentTarget.value)) || 0));
@@ -280,6 +280,13 @@ function Rules({ readOnly }) {
             <span class="unit"><input type="number" min="0" max="300" value={s.finalTime} disabled={readOnly} onChange={num('finalTime', 0, 300)} /> s</span>
           </Field>
         )}
+        <Toggle
+          checked={s.typedAnswers}
+          disabled={readOnly}
+          onChange={(v) => set({ typedAnswers: v })}
+          label="Antworten tippen statt sprechen"
+          hint="Für Runden ohne Sprachchat, zum Beispiel online ohne Discord: Wer antworten darf, tippt die Antwort ein. Der Moderator sieht sie sofort und bewertet. Die anderen sehen sie nach der Bewertung."
+        />
         <Toggle checked={s.negative} disabled={readOnly} onChange={(v) => set({ negative: v })} label="Falsche Antworten kosten Punkte" />
         <Toggle checked={s.rebuzz && !livesOn} disabled={readOnly || livesOn} onChange={(v) => set({ rebuzz: v })} label={s.answerMode === 'chooser' ? 'Nach einer falschen Antwort dürfen die anderen klauen' : 'Nach einer falschen Antwort dürfen andere buzzern'} />
         {s.mode === 'mixed' && <Toggle checked={s.teamLockout} disabled={readOnly} onChange={(v) => set({ teamLockout: v })} label="Falsche Antwort sperrt das ganze Team für diese Frage" />}
@@ -295,11 +302,11 @@ function Rules({ readOnly }) {
           hint="Wer ausscheidet, schaut nur noch zu. Wer übrig bleibt, gewinnt. Das Finale entfällt."
         />
         {s.elimination && (
-          <Field label="So fliegt man raus" hint={s.elimStyle === 'lives' ? 'Jeder beantwortet reihum seine eigenen Fragen, zwei pro Runde. Eine falsche Antwort kostet ein Leben, ohne Leben ist man raus. Klauen gibt es hier nicht.' : 'Nach einigen Fragen scheidet das Team oder der Spieler mit den wenigsten Punkten aus. Bei Gleichstand fliegt, wer weniger richtig geantwortet hat, sonst gibt es noch eine Frage.'}>
-            <Seg value={s.elimStyle} disabled={readOnly} onChange={(elimStyle) => set({ elimStyle })} options={[{ value: 'lives', label: 'Leben verlieren' }, { value: 'points', label: 'Wenigste Punkte' }]} />
+          <Field label="So fliegt man raus" hint={{ vote: 'Jeder beantwortet reihum seine eigenen Fragen, zwei pro Runde. Danach stimmen alle Spieler ab, wer der Dümmste war. Wer die meisten Stimmen hat, verliert ein Leben. Ohne Leben ist man raus.', lives: 'Jeder beantwortet reihum seine eigenen Fragen, zwei pro Runde. Eine falsche Antwort kostet ein Leben, ohne Leben ist man raus. Klauen gibt es hier nicht.', points: 'Nach einigen Fragen scheidet das Team oder der Spieler mit den wenigsten Punkten aus. Bei Gleichstand fliegt, wer weniger richtig geantwortet hat, sonst gibt es noch eine Frage.' }[s.elimStyle]}>
+            <Seg value={s.elimStyle} disabled={readOnly} onChange={(elimStyle) => set({ elimStyle })} options={[{ value: 'vote', label: 'Abstimmung' }, { value: 'lives', label: 'Falsche Antwort' }, { value: 'points', label: 'Wenigste Punkte' }]} />
           </Field>
         )}
-        {s.elimination && s.elimStyle === 'lives' && (
+        {s.elimination && s.elimStyle !== 'points' && (
           <Field label="Leben pro Spieler" hint="Das stellt der Moderator vor dem Start ein.">
             <Seg value={s.lives} disabled={readOnly} onChange={(lives) => set({ lives })} options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))} />
           </Field>
@@ -470,10 +477,11 @@ function Summary() {
     ['Board', `${s.rounds} ${s.rounds === 1 ? 'Runde' : 'Runden'} mit ${s.cols} Kategorien`],
     ['Risiko-Felder', s.dailyDoubles ? 'an' : 'aus'],
     ['Finale', s.elimination ? 'entfällt' : s.final ? 'an' : 'aus'],
-    ['Der Dümmste fliegt', !s.elimination ? 'aus' : s.elimStyle === 'lives' ? `an, ${s.lives} ${s.lives === 1 ? 'Leben' : 'Leben'} pro Spieler` : `an, ${s.elimEvery ? `alle ${s.elimEvery} Fragen` : 'Takt automatisch'}`],
+    ['Der Dümmste fliegt', !s.elimination ? 'aus' : s.elimStyle !== 'points' ? `an, ${s.elimStyle === 'vote' ? 'Abstimmung' : 'falsche Antwort'}, ${s.lives} Leben` : `an, ${s.elimEvery ? `alle ${s.elimEvery} Fragen` : 'Takt automatisch'}`],
     ['Falsche Antwort', s.negative ? 'kostet Punkte' : 'kostet nichts'],
-    ['Wer antwortet', s.answerMode === 'chooser' || (s.elimination && s.elimStyle === 'lives') ? 'wer das Feld wählt' : 'wer zuerst buzzert'],
+    ['Wer antwortet', s.answerMode === 'chooser' || (s.elimination && s.elimStyle !== 'points') ? 'wer das Feld wählt' : 'wer zuerst buzzert'],
     ['Buzzer', { manual: 'gibt der Moderator frei', auto: 'öffnen nach Lesezeit', instant: 'sofort offen' }[s.buzzMode]],
+    ['Antworten', s.typedAnswers ? 'werden getippt' : 'per Sprache'],
     ['Anti-Cheat', s.anticheat ? 'an' : 'aus'],
   ];
   return (
