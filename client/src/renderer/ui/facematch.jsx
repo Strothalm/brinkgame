@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { S, isMod, errorText, toast } from '../store.js';
 import * as act from '../actions.js';
 import { fmImageUrl } from '../net.js';
-import { shrinkImage, nextPair, imageFrom } from '../facematch.js';
-import { Btn, Icon } from './common.jsx';
+import { shrinkImage, nextPair, imagesFrom, label } from '../facematch.js';
+import { Btn, Seg } from './common.jsx';
 
-const Pic = ({ id, name }) => <img src={fmImageUrl(id)} alt={name} loading="lazy" decoding="async" draggable={false} />;
+/** small = the preview for lists, otherwise the full picture */
+const Pic = ({ id, name, small }) => <img src={fmImageUrl(id, small)} alt={name} loading="lazy" decoding="async" draggable={false} />;
 
 /** A button that needs a second click within three seconds, for things that cannot be taken back. */
 function useSure(action, labels) {
@@ -29,127 +30,189 @@ function useSure(action, labels) {
   };
 }
 
-// ---------- lobby: people and start ----------
+/** The name is optional: leave it empty and the picture is called "Bild <number>". Saved when the field is left or Enter is pressed. */
+function NameField({ p, compact }) {
+  const save = (e) => {
+    const value = e.currentTarget.value.trim();
+    if (value !== p.name) act.fm.rename(p.id, value);
+  };
+  return (
+    <input
+      key={`${p.id}:${p.name}`}
+      class={`fm-name-in ${compact ? 'compact' : ''}`}
+      type="text"
+      defaultValue={p.name}
+      maxLength={40}
+      autocomplete="off"
+      placeholder={`Bild ${p.no}`}
+      aria-label={`Name für Bild ${p.no}`}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}
+
+// ---------- lobby: pictures and start ----------
+
+const PER_PERSON = [0, 12, 25, 50, 100, 200];
 
 export function FacematchSetup() {
   const fm = S.fm;
   const mod = isMod();
   const people = fm?.people ?? [];
-  const [name, setName] = useState('');
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState('');
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const nameRef = useRef(null);
+  const [job, setJob] = useState(null); // { done, total } while pictures are being added
+  const [note, setNote] = useState('');
+  const [drag, setDrag] = useState(false);
+  const busy = useRef(false);
+  const latest = useRef(fm);
+  latest.current = fm;
 
-  const choose = (f, note = '') => {
-    setPreview((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return f ? URL.createObjectURL(f) : '';
-    });
-    setFile(f);
-    setMsg(note);
+  /** Any number of pictures at once: made small in the browser, then sent four at a time. Names can be added afterwards. */
+  const addFiles = async (list) => {
+    const all = [...list];
+    const files = all.filter((f) => f.type?.startsWith('image/'));
+    if (!files.length) {
+      setNote(all.length ? 'Das waren keine Bilder.' : '');
+      return;
+    }
+    if (busy.current) {
+      setNote('Es werden gerade noch Bilder hochgeladen. Warte kurz.');
+      return;
+    }
+    const free = latest.current.max - latest.current.people.length;
+    const take = files.slice(0, Math.max(0, free));
+    const over = files.length - take.length;
+    if (!take.length) {
+      setNote(`Es sind schon ${latest.current.max} Bilder, mehr geht nicht.`);
+      return;
+    }
+    busy.current = true;
+    setNote('');
+    let next = 0;
+    let done = 0;
+    let added = 0;
+    let full = false;
+    const failed = { unreadable: 0, other: 0 };
+    setJob({ done: 0, total: take.length });
+    const worker = async () => {
+      while (next < take.length && !full) {
+        const file = take[next++];
+        const data = await shrinkImage(file);
+        if (!data) failed.unreadable++;
+        else {
+          const res = await act.fm.add('', data.img, data.thumb);
+          if (res.ok) added++;
+          else if (res.error === 'full' || res.error === 'storage') full = true;
+          else failed.other++;
+        }
+        done++;
+        setJob({ done, total: take.length });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, take.length) }, worker));
+    busy.current = false;
+    setJob(null);
+    const parts = [`${added} ${added === 1 ? 'Bild' : 'Bilder'} hinzugefügt`];
+    if (full || over) parts.push(`${over + (full ? take.length - done : 0)} passten nicht mehr dazu (höchstens ${latest.current.max})`);
+    if (failed.unreadable) parts.push(`${failed.unreadable} ließen sich nicht lesen`);
+    if (failed.other) parts.push(`${failed.other} sind fehlgeschlagen`);
+    setNote(`${parts.join(', ')}.`);
   };
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), []);
 
-  // a picture can be pasted (Ctrl+V) or dropped anywhere on the page while the moderator sets up
+  // pictures can be pasted (Ctrl+V) or dropped anywhere on the page while the moderator sets up
   useEffect(() => {
     if (!mod) return undefined;
+    let depth = 0;
+    const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
     const onPaste = (e) => {
-      if (e.target?.tagName === 'INPUT' && e.target.type === 'text') return; // plain text goes into the name field
-      const f = imageFrom(e.clipboardData);
-      if (!f) return;
+      const files = imagesFrom(e.clipboardData);
+      if (!files.length) return;
       e.preventDefault();
-      choose(f, 'Bild aus der Zwischenablage eingefügt.');
-      if (!name.trim()) nameRef.current?.focus();
+      addFiles(files);
     };
-    const onOver = (e) => e.preventDefault();
+    const onEnter = (e) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDrag(true);
+    };
+    const onLeave = (e) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDrag(false);
+    };
+    const onOver = (e) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
     const onDrop = (e) => {
-      const f = imageFrom(e.dataTransfer);
-      if (!f) return;
+      if (!hasFiles(e)) return;
       e.preventDefault();
-      choose(f, 'Bild abgelegt.');
+      depth = 0;
+      setDrag(false);
+      addFiles(e.dataTransfer.files);
     };
     window.addEventListener('paste', onPaste);
+    window.addEventListener('dragenter', onEnter);
+    window.addEventListener('dragleave', onLeave);
     window.addEventListener('dragover', onOver);
     window.addEventListener('drop', onDrop);
     return () => {
       window.removeEventListener('paste', onPaste);
+      window.removeEventListener('dragenter', onEnter);
+      window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('dragover', onOver);
       window.removeEventListener('drop', onDrop);
     };
-  }, [mod, name]);
+  }, [mod]);
 
-  const add = async (e) => {
-    e.preventDefault();
-    const who = name.trim();
-    if (!who) {
-      setMsg('Gib zuerst einen Namen ein.');
-      nameRef.current?.focus();
-      return;
-    }
-    if (!file) {
-      setMsg(`Wähle ein Bild für ${who} aus.`);
-      return;
-    }
-    setBusy(true);
-    setMsg('Lade hoch …');
-    const data = await shrinkImage(file);
-    if (!data) {
-      setMsg('Das Bild konnte nicht gelesen werden oder ist zu groß.');
-      setBusy(false);
-      return;
-    }
-    const res = await act.fm.add(who, data);
-    if (res.ok) {
-      setName('');
-      choose(null, `${who} ist dabei.`);
-      nameRef.current?.focus();
-    } else setMsg(errorText(res.error));
-    setBusy(false);
-  };
-
-  const duels = Math.min(12, (people.length * (people.length - 1)) / 2);
-  const startNote = people.length < 2 ? 'Mindestens 2 Teilnehmer nötig.' : `${people.length} Teilnehmer, ${duels} Duelle pro Person.`;
+  const clearAll = useSure(act.fm.clear, { idle: 'Alle löschen', sure: 'Wirklich alle löschen?' });
+  const startNote = people.length < 2 ? 'Mindestens 2 Bilder nötig.' : `${people.length} Bilder, ${fm.roundsIfStarted} Duelle pro Person.`;
 
   return (
     <>
-      <header class="panel-head"><h2>Facematch</h2><span class="muted">{people.length ? `${people.length} Teilnehmer` : ''}</span></header>
-      <div class="panel-body scroll fm-setup">
+      <header class="panel-head"><h2>Facematch</h2><span class="muted">{people.length ? `${people.length} von ${fm.max} Bildern` : ''}</span></header>
+      <div class={`panel-body scroll fm-setup ${drag ? 'dragging' : ''}`}>
         <p class="muted">
           {mod
-            ? 'Trage Teilnehmer mit Name und Bild ein. Danach stimmt jeder in Duellen für sich ab, wer von zwei Gesichtern vorn liegt. Am Ende zeigst du die gemeinsame Elo-Wertung mit Podest.'
-            : 'Der Moderator trägt gleich die Teilnehmer ein. Danach stimmt jeder in Duellen für sich ab, wer von zwei Bildern vorn liegt. Das Ergebnis kommt am Ende für alle zusammen.'}
+            ? 'Lege Bilder ab, auch viele auf einmal (bis zu 200). Danach stimmt jeder in Duellen für sich ab, wer von zwei Bildern vorn liegt. Am Ende zeigst du die gemeinsame Elo-Wertung mit Podest. Namen sind freiwillig und lassen sich jederzeit nachtragen, auch nach der Abstimmung.'
+            : 'Der Moderator legt gleich die Bilder ab. Danach stimmt jeder in Duellen für sich ab, wer von zwei Bildern vorn liegt. Das Ergebnis kommt am Ende für alle zusammen.'}
         </p>
         {mod && (
-          <form class="fm-form" onSubmit={add}>
-            <label class="fm-pick" title="Bild auswählen">
-              {preview ? <img src={preview} alt="Vorschau" /> : <span>Bild wählen, ablegen oder mit Strg+V einfügen</span>}
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Bild auswählen" onChange={(e) => choose(e.currentTarget.files?.[0] ?? null)} />
+          <>
+            <label class="fm-drop" title="Bilder auswählen">
+              <strong>Bilder hier ablegen</strong>
+              <span>auch viele auf einmal · oder klicken zum Auswählen · oder mit Strg+V einfügen</span>
+              <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Bilder auswählen" onChange={(e) => { addFiles(e.currentTarget.files ?? []); e.currentTarget.value = ''; }} />
             </label>
-            <div class="fm-fields">
-              <label class="label" for="fm-name">Name</label>
-              <input id="fm-name" ref={nameRef} type="text" value={name} maxLength={40} autocomplete="off" placeholder="z. B. Anna" onInput={(e) => setName(e.currentTarget.value)} />
-              <div class="btnrow"><Btn kind="primary" type="submit" icon="plus" disabled={busy}>Hinzufügen</Btn></div>
-              <p class="fm-msg" role="status">{msg}</p>
+            {job && (
+              <div class="fm-job" role="status">
+                <div class="fm-progress" aria-hidden="true"><i style={{ width: `${(100 * job.done) / job.total}%` }} /></div>
+                <span>{job.done} von {job.total} Bildern hochgeladen …</span>
+              </div>
+            )}
+            <p class="fm-msg" role="status">{note}</p>
+            <div class="fm-config">
+              <span class="label">Duelle pro Person</span>
+              <Seg value={fm.perPerson} onChange={(n) => act.fm.config(n)} options={PER_PERSON.map((n) => ({ value: n, label: n === 0 ? 'Automatisch' : String(n) }))} />
+              <small class="muted">{fm.perPerson === 0 ? 'Automatisch: ' : ''}{people.length >= 2 ? `${fm.roundsIfStarted} Duelle für jeden, der abstimmt (nie mehr, als es Paare gibt).` : 'Gilt, sobald mindestens zwei Bilder da sind.'}</small>
             </div>
-          </form>
+          </>
         )}
-        {!people.length && <p class="muted">Noch niemand dabei. Für eine Runde braucht ihr mindestens zwei Teilnehmer.</p>}
+        {!people.length && <p class="muted">Noch keine Bilder dabei. Für eine Runde braucht ihr mindestens zwei.</p>}
+        {mod && people.length > 0 && <div class="fm-bulk"><button type="button" class={`fm-del ${clearAll.armed ? 'armed' : ''}`} onClick={clearAll.click}>{clearAll.label}</button></div>}
         <ul class="fm-gallery">
           {people.map((p) => (
             <li key={p.id} class="fm-person">
-              <div class="fm-pic"><Pic id={p.id} name={p.name} /></div>
-              <strong>{p.name}</strong>
+              <div class="fm-pic"><Pic id={p.id} name={label(p)} small />{mod && <span class="fm-no">{p.no}</span>}</div>
+              {mod ? <NameField p={p} /> : <strong>{label(p)}</strong>}
               {mod && <RemoveButton id={p.id} />}
             </li>
           ))}
         </ul>
-        <p class="fine muted">Lade nur Bilder hoch, bei denen die abgebildeten Personen einverstanden sind. Namen und Bilder sehen alle Mitspieler und liegen nur auf dem Server dieser Lobby.</p>
+        <p class="fine muted">Lade nur Bilder hoch, bei denen die abgebildeten Personen einverstanden sind. Die Bilder sehen alle Mitspieler und liegen nur auf dem Server dieser Lobby.</p>
       </div>
       <footer class="panel-foot">
         <div class="start-note">{mod ? startNote : 'Der Moderator startet die Abstimmung.'}</div>
-        {mod && <Btn kind="primary" size="lg" icon="play" disabled={people.length < 2} onClick={act.fm.start}>Abstimmung starten</Btn>}
+        {mod && <Btn kind="primary" size="lg" icon="play" disabled={people.length < 2 || !!job} onClick={act.fm.start}>Abstimmung starten</Btn>}
       </footer>
     </>
   );
@@ -230,10 +293,10 @@ function Voting() {
     );
   }
   const side = (p, cls, key) => (
-    <button type="button" class={`fm-card ${cls} ${pick ? (pick === p.id ? 'win' : 'lose') : ''}`} aria-label={`${p.name} wählen`} disabled={!!pick} onClick={() => vote(p.id)}>
+    <button type="button" class={`fm-card ${cls} ${pick ? (pick === p.id ? 'win' : 'lose') : ''}`} aria-label={`${label(p)} wählen`} disabled={!!pick} onClick={() => vote(p.id)}>
       <span class="fm-key" aria-hidden="true">{key}</span>
-      <div class="fm-face"><Pic id={p.id} name={p.name} /></div>
-      <div class="fm-name">{p.name}</div>
+      <div class="fm-face"><Pic id={p.id} name={label(p)} /></div>
+      {p.name && <div class="fm-name">{p.name}</div>}
       <div class="fm-pop" aria-hidden="true">{pick === p.id ? '✓' : ''}</div>
     </button>
   );
@@ -259,15 +322,17 @@ function Results() {
   const rk = res.ranking;
   const max = Math.max(...rk.map((p) => p.r));
   const min = Math.min(...rk.map((p) => p.r));
-  const nameOf = (id) => rk.find((p) => p.id === id)?.name ?? '?';
+  const nameOf = (id) => label(rk.find((p) => p.id === id));
+  const mod = isMod();
   return (
     <div class="fm-results">
       <div class="fm-podium">
         {rk.slice(0, 3).map((p, i) => (
           <div key={p.id} class={`fm-pod p${i + 1}`}>
             <div class="fm-rank">Platz {i + 1}</div>
-            <div class="fm-face"><Pic id={p.id} name={p.name} /></div>
-            <div class={i ? 'fm-name' : 'fm-big'}>{p.name}</div>
+            <div class="fm-face"><Pic id={p.id} name={label(p)} /></div>
+            <div class={i ? 'fm-name' : 'fm-big'}>{label(p)}</div>
+            {mod && !p.name && <NameField p={p} compact />}
             <div class="fm-rank">Elo {p.r}</div>
           </div>
         ))}
@@ -278,8 +343,8 @@ function Results() {
           {rk.map((p, i) => (
             <div key={p.id} class="fm-row">
               <span class="fm-rank">{i + 1}</span>
-              <div class="fm-mini"><Pic id={p.id} name={p.name} /></div>
-              <span class="fm-who">{p.name}</span>
+              <div class="fm-mini"><Pic id={p.id} name={label(p)} small /></div>
+              <span class="fm-who">{mod && !p.name ? <NameField p={p} compact /> : label(p)}</span>
               <div class="fm-bar"><i style={{ width: `${max === min ? 50 : 12 + (88 * (p.r - min)) / (max - min)}%` }} /></div>
               <span class="fm-rt">{p.r}<span class="fm-wl">{p.w}S · {p.l}N</span></span>
             </div>

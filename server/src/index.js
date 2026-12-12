@@ -73,7 +73,9 @@ export function createServer(options = {}) {
     const fmImage = url.pathname.match(/^\/fm\/([A-Za-z0-9]{1,8})\/([A-Za-z0-9_-]{1,24})$/);
     if (fmImage && (req.method === 'GET' || req.method === 'HEAD')) {
       const lobby = hub.lobbies.get(fmImage[1].toUpperCase());
-      const person = lobby && url.searchParams.get('k') === lobby.fm.key ? lobby.fm.person(fmImage[2]) : null;
+      const found = lobby && url.searchParams.get('k') === lobby.fm.key ? lobby.fm.person(fmImage[2]) : null;
+      // ?s=t is the small version for lists; pictures without one are served in full
+      const person = found && url.searchParams.get('s') === 't' && found.thumb ? { mime: found.thumbMime, buf: found.thumb } : found;
       if (!person) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('not found');

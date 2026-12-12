@@ -264,9 +264,9 @@ export function audioUrl(snd) {
 }
 
 /** Address of a Facematch picture. The key in it only goes to members of the lobby. */
-export function fmImageUrl(id) {
+export function fmImageUrl(id, small = false) {
   const base = S.conn.server ? parseServer(S.conn.server.url)?.http : '';
-  return base && S.lobby && S.fm ? `${base}/fm/${S.lobby.code}/${id}?k=${S.fm.key}` : '';
+  return base && S.lobby && S.fm ? `${base}/fm/${S.lobby.code}/${id}?k=${S.fm.key}${small ? '&s=t' : ''}` : '';
 }
 
 export function isOnline() {

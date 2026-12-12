@@ -37,7 +37,7 @@ Zum Entwickeln: `npm start` baut und öffnet die App direkt.
 - **Brinkgame.exe (nevercrash.de):** https://nevercrash.de/share/yu9yAw2i
   Das ist nur die Programmhülle von Electron (211 MB, Version 1.0.0.0, Stand 13.11.). Ihr fehlt die Datei
   `resources/app.asar` mit dem Spiel, **allein startet sie das Spiel nicht**. Zum Spielen die portable
-  Datei `Brinkgame-1.6.0-portable.exe` vom Branch `windows-exe` nehmen. Der Link läuft über einen
+  Datei `Brinkgame-1.7.0-portable.exe` vom Branch `windows-exe` nehmen. Der Link läuft über einen
   eigenen Server und kann ablaufen.
 
 ## 2. Den Server starten
@@ -232,28 +232,42 @@ zum Beispiel online ohne Discord. Der Moderator stellt es vor dem Start ein, all
 Eine zweite Spielart neben der Quizshow, nach dem Vorbild der alten Facemash-Seite. In der Lobby wählt der Moderator oben im
 rechten Feld **Spiel: Facematch**. Alle Spieler sind dabei, die Quizregeln und Pakete gelten dann nicht.
 
-1. **Teilnehmer eintragen** (nur der Moderator): Name eintippen und ein Bild wählen, per Ziehen auf die Seite ablegen oder mit
-   **Strg+V** aus der Zwischenablage einfügen. Bilder werden im Browser auf höchstens 640 px verkleinert. Löschen braucht einen
-   zweiten Klick. Mindestens 2, höchstens 30 Teilnehmer.
-2. **Abstimmung starten.** Jeder (alle Spieler und der Moderator) bekommt Duelle mit zwei Bildern und tippt auf das Bild, das
-   besser abschneidet, oder drückt `←` und `→`. Pro Person gibt es so viele Duelle, wie es Paare gibt, höchstens 12. Jedes Paar
-   kommt höchstens einmal, und die Duelle werden mit jeder Wahl ausgeglichener. Zuschauer stimmen nicht ab.
-3. **Ergebnis zeigen** (der Moderator, mit zweitem Klick zur Sicherheit): Alle sehen Podest mit den ersten drei, die gesamte
+1. **Bilder ablegen** (nur der Moderator): bis zu **200** Bilder. Viele auf einmal in das Feld oder irgendwo auf die Seite ziehen,
+   per Klick mehrere Dateien auswählen oder mit **Strg+V** einfügen. Die Bilder werden im Browser verkleinert (höchstens 640 px,
+   dazu eine kleine Vorschau für die Listen) und vier gleichzeitig hochgeladen, ein Fortschrittsbalken zeigt den Stand. 200 Bilder
+   brauchen im Test wenige Sekunden. Passen nicht alle, steht da, wie viele übrig blieben.
+2. **Namen sind freiwillig.** Ein Bild ohne Namen heißt „Bild 17“ (die Nummer bleibt, auch wenn andere gelöscht werden). Der Name
+   lässt sich in jedem Feld eintragen oder ändern, auch während der Abstimmung und **nach dem Ergebnis**: Im Ergebnis hat jedes Bild
+   ohne Namen ein Namensfeld (nur beim Moderator), und der neue Name steht sofort bei allen in der Wertung. Löschen einzelner Bilder
+   und „Alle löschen“ brauchen einen zweiten Klick.
+3. **Duelle pro Person** (Moderator, vor dem Start): Automatisch (12 bei kleinen Gruppen, bei großen etwa eins pro Bild, höchstens 100),
+   oder 12, 25, 50, 100, 200. Nie mehr, als es Paare gibt.
+4. **Abstimmung starten.** Jeder (alle Spieler und der Moderator) bekommt Duelle mit zwei Bildern und tippt auf das bessere oder
+   drückt `←` und `→`. Jedes Paar kommt pro Person höchstens einmal. Die Auswahl zeigt zuerst die Bilder, die diese Person am
+   seltensten gesehen hat, und nimmt davon möglichst ausgeglichene Paare. Bei 200 Bildern und 100 Duellen sieht also jeder alle 200
+   genau einmal. Zuschauer stimmen nicht ab.
+5. **Ergebnis zeigen** (der Moderator, mit zweitem Klick zur Sicherheit): Alle sehen Podest mit den ersten drei, die gesamte
    Elo-Wertung (Start 1500, K-Faktor 32, mit Siegen und Niederlagen) und wer wen auf Platz 1 gesetzt hat. Bis dahin sieht niemand
    die Stimmen der anderen, auch nicht in den Daten, die der Server schickt.
-4. **Neue Runde:** Die Teilnehmer bleiben, nur die Stimmen werden gelöscht. Oder zurück zur Quizshow umschalten.
+6. **Neue Runde:** Die Bilder und Namen bleiben, nur die Stimmen werden gelöscht. Oder zurück zur Quizshow umschalten.
 
-Technik und Grenzen: Der **Server** hält Teilnehmer, Bilder, Stimmzettel und Ergebnis, nicht die App. Die Bilder liegen nur im
-Arbeitsspeicher der Lobby und verschwinden mit ihr. Sie werden unter `/fm/<Lobbycode>/<Bild>?k=<Schlüssel>` ausgeliefert. Den
-Schlüssel bekommen nur die Mitglieder der Lobby, und der Server liefert nur JPG, PNG, GIF und WebP aus (jeweils anhand der
-ersten Bytes geprüft, höchstens 450 KB je Bild). Wer neu verbindet, behält seinen Stimmzettel. Lade nur Bilder hoch, bei denen
-die Abgebildeten einverstanden sind: Alle Mitspieler sehen Namen und Bilder.
+Technik und Grenzen: Der **Server** hält Bilder, Namen, Stimmzettel und Ergebnis, nicht die App. Die Bilder liegen nur im
+Arbeitsspeicher der Lobby und verschwinden mit ihr: höchstens 450 KB je Bild und **64 MB je Lobby zusammen**. Die App zielt auf
+etwa 160 KB je Bild, 200 Bilder brauchen also rund 30 MB. Die Bilder werden unter `/fm/<Lobbycode>/<Bild>?k=<Schlüssel>` ausgeliefert
+(mit `&s=t` die kleine Vorschau, die Listen und die Wertung benutzen). Den Schlüssel bekommen nur Mitglieder der Lobby, der Server liefert
+nur JPG, PNG, GIF und WebP (anhand der ersten Bytes geprüft). Wer neu verbindet, behält seinen Stimmzettel. Lade nur Bilder hoch, bei
+denen die Abgebildeten einverstanden sind: Alle Mitspieler sehen die Bilder.
+
+Der Server nimmt pro Verbindung höchstens 80 Nachrichten pro Sekunde an. Früher wurde alles darüber **stumm verworfen**, jetzt
+antwortet er „zu schnell“ (`rate`), und die App wartet kurz und versucht es noch einmal. Ohne das wären beim Hochladen vieler Bilder
+einzelne verloren gegangen. Auch zu große Nachrichten bekommen jetzt eine Antwort (`too_big`) statt Schweigen.
 
 ### Tests
 
 - `node tools/e2e-elim.cjs "" points`, `"" lives`: Browser-Test der beiden Rauswurf-Arten.
 - `node tools/e2e-online.cjs`: Browser-Test mit getippten Antworten und Abstimmung bis zum Sieger.
-- `node tools/e2e-facematch.cjs` (mit `PHONE=1` spielt eine Person auf einem iPhone): Browser-Test von Facematch, mit Bildern, vier Abstimmenden, Ergebnis und neuer Runde.
+- `node tools/e2e-facematch.cjs` (mit `PHONE=1` spielt eine Person auf einem iPhone): Browser-Test von Facematch mit 60 Bildern auf einmal (Dateiauswahl und Ablegen), Einfügen, Namen später, Abstimmung, Ergebnis und neuer Runde.
+- `node tools/e2e-facematch-200.cjs`: 205 Bilder auf einmal (200 passen), 100 Duelle, Ergebnis mit 200 Zeilen. Dauert gut zwei Minuten.
 - `node tools/fuzz-game.mjs 1500 vote` (auch `lives`, `points`, `off`): Zufallsprüfung der Spiellogik ohne Netzwerk. Tausende
   Spiele mit zufälligen Aktionen, nach jedem Schritt werden feste Regeln geprüft (Reihenfolge, Leben, Rückgängig stellt den
   Zustand exakt her, keine Abstürze). Mit gesteuerter Uhr, also wiederholbar: Dieselbe Zahl liefert dasselbe Spiel.

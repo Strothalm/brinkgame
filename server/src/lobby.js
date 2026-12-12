@@ -566,7 +566,7 @@ export class Lobby {
     const member = this.members.get(actor.id);
     if (!member) return err('member');
     const isMod = actor.id === this.modId;
-    if (['add', 'remove', 'start', 'reveal', 'cancel'].includes(action)) {
+    if (['add', 'rename', 'remove', 'clear', 'config', 'start', 'reveal', 'cancel'].includes(action)) {
       if (!isMod) return err('forbidden');
     } else if (action === 'vote') {
       if (member.role !== 'player' && !isMod) return err('role');
@@ -578,8 +578,11 @@ export class Lobby {
     const fm = this.fm;
     let res;
     switch (action) {
-      case 'add': res = fm.addPerson(args.name, args.img); break;
+      case 'add': res = fm.addPerson(args.name, args.img, args.thumb); break;
+      case 'rename': res = fm.rename(String(args.id ?? ''), args.name); break;
       case 'remove': res = fm.removePerson(String(args.id ?? '')); break;
+      case 'clear': res = fm.clearPeople(); break;
+      case 'config': res = fm.setPerPerson(Number(args.perPerson)); break;
       case 'start': res = fm.start(); break;
       case 'vote': res = fm.vote(member.id, String(args.w ?? ''), String(args.l ?? ''), member.name); break;
       case 'reveal': res = fm.reveal(Object.fromEntries([...this.members.values()].map((m) => [m.id, m.name]))); break;

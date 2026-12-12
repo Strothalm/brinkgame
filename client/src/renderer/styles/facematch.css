@@ -88,3 +88,24 @@
   .fm-card, .fm-progress i { transition: none; }
   .fm-card.win .fm-pop { animation: none; opacity: 1; }
 }
+
+/* viele Bilder: Ablagefeld, Fortschritt, Namensfelder */
+.fm-drop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; min-height: 8rem; padding: 1rem; text-align: center; border: 2px dashed var(--line2); border-radius: var(--radius-lg); background: var(--panel2); color: var(--muted); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.fm-drop strong { color: var(--text); font-size: 1.1rem; }
+.fm-drop:hover, .fm-drop:focus-within, .fm-setup.dragging .fm-drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); }
+.fm-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; font-size: 0; }
+.fm-job { display: flex; flex-direction: column; gap: 0.35rem; color: var(--muted); font-size: 0.85rem; }
+.fm-config { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; }
+.fm-bulk { display: flex; justify-content: flex-end; }
+.fm-gallery { grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: 0.6rem; }
+.fm-pic { position: relative; }
+.fm-no { position: absolute; top: 0.25rem; left: 0.25rem; font-family: var(--font-mono); font-size: 0.68rem; padding: 0.05em 0.45em; border-radius: 2rem; background: #000b; color: #fff; }
+.fm-name-in { font: inherit; font-size: 0.82rem; width: 100%; min-width: 0; padding: 0.3em 0.5em; color: var(--text); background: var(--bg2); border: var(--bw) solid var(--line); border-radius: var(--radius); }
+.fm-name-in::placeholder { color: var(--muted); }
+.fm-name-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fm-name-in.compact { padding: 0.15em 0.4em; font-size: 0.8rem; }
+.fm-pod .fm-name-in { text-align: center; }
+.fm-setup { display: flex; flex-direction: column; gap: 0.8rem; }
+.fm-setup > * { flex: none; }
+.fm-setup .fm-msg { min-height: 0; }
+.fm-setup .fm-msg:empty { display: none; }

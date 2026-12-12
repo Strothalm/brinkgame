@@ -5,7 +5,7 @@ import { cleanText, randomCode, randomId, randomToken, safeEqual, iceServers } f
 export const PROTOCOL = 1;
 const SMALL_MSG_LIMIT = 64 * 1024;
 const BIG_MSG_LIMIT = 24 * 1024 * 1024; // board upload with embedded images
-const FM_ADD_LIMIT = 700 * 1024; // one picture for Facematch (the server accepts up to 450 KB of image data)
+const FM_ADD_LIMIT = 800 * 1024; // one picture for Facematch (the server accepts up to 450 KB of image data plus a small preview)
 const SESSION_TTL_MS = 10 * 60_000;
 const RATE_PER_SEC = 80;
 
@@ -49,7 +49,12 @@ export class Hub {
       const now = Date.now();
       conn.tokens = Math.min(RATE_PER_SEC, conn.tokens + ((now - conn.last) / 1000) * RATE_PER_SEC);
       conn.last = now;
-      if (conn.tokens < 1) return;
+      if (conn.tokens < 1) {
+        // too many messages: do not drop it silently, a request gets a reply so the sender can wait and try again
+        const rid = /^\{"t":"[^"]{1,40}","rid":(\d{1,9})[,}]/.exec(raw.toString('utf8', 0, 80));
+        if (rid && conn.ws.readyState === 1) conn.ws.send(JSON.stringify({ t: 'res', rid: Number(rid[1]), ok: false, error: 'rate' }));
+        return;
+      }
       conn.tokens -= 1;
       let msg;
       try {
@@ -59,7 +64,10 @@ export class Hub {
       }
       if (!msg || typeof msg.t !== 'string') return;
       const limit = msg.t === 'game.start' ? BIG_MSG_LIMIT : msg.t === 'fm' && msg.action === 'add' ? FM_ADD_LIMIT : SMALL_MSG_LIMIT;
-      if (raw.length > limit) return;
+      if (raw.length > limit) {
+        this._reply(conn, msg, { ok: false, error: 'too_big' });
+        return;
+      }
       try {
         this._onMessage(conn, msg);
       } catch (e) {

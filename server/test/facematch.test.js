@@ -88,7 +88,16 @@ async function setup(t, settings = { gameType: 'facematch' }) {
   return env;
 }
 
-const fm = (cl, action, data = {}) => cl.req('fm', { action, ...data });
+// the server answers "rate" when messages come faster than 80 per second: wait a moment and ask again, like the app does
+const fm = async (cl, action, data = {}) => {
+  let r;
+  for (let i = 0; i < 30; i++) {
+    r = await cl.req('fm', { action, ...data });
+    if (r.error !== 'rate') return r;
+    await sleep(15 * (i + 1));
+  }
+  return r;
+};
 
 async function addPeople(mod, names) {
   const ids = [];
@@ -106,7 +115,6 @@ test('facematch: only the moderator sets up, pictures are checked, people are li
   assert.equal(mod.state.lobby.settings.gameType, 'facematch');
   assert.equal(mod.state.fm.phase, 'setup');
   assert.equal((await fm(a, 'add', { name: 'X', img: png })).error, 'forbidden');
-  assert.equal((await fm(mod, 'add', { name: '   ', img: png })).error, 'name');
   assert.equal((await fm(mod, 'add', { name: 'X', img: 'data:text/html;base64,PGI+' })).error, 'image', 'no html');
   assert.equal((await fm(mod, 'add', { name: 'X', img: `data:image/png;base64,${Buffer.from('keine Datei').toString('base64')}` })).error, 'image', 'the bytes must be a picture');
   assert.equal((await fm(mod, 'add', { name: 'X', img: 'kein bild' })).error, 'image');
@@ -119,6 +127,7 @@ test('facematch: only the moderator sets up, pictures are checked, people are li
   assert.equal(r.ok, true);
   await sleep(30);
   assert.deepEqual(mod.state.fm.people.map((p) => p.name), ['Gif', 'Webp', 'N'.repeat(40)], 'names are cut at 40 characters');
+  assert.deepEqual(mod.state.fm.people.map((p) => p.no), [1, 2, 3], 'every picture gets a number');
   const json = JSON.stringify(mod.state);
   assert.equal(json.includes('base64'), false, 'the state never carries picture data');
   assert.equal(a.state.fm.people.length, 3, 'players see the list');
@@ -127,9 +136,6 @@ test('facematch: only the moderator sets up, pictures are checked, people are li
   assert.equal((await fm(mod, 'remove', { id: r.id })).ok, true);
   await sleep(30);
   assert.equal(mod.state.fm.people.length, 2);
-  // at most 30
-  for (let i = 0; i < 28; i++) assert.equal((await fm(mod, 'add', { name: `P${i}`, img: png })).ok, true);
-  assert.equal((await fm(mod, 'add', { name: 'zu viel', img: png })).error, 'full');
 });
 
 test('facematch: a picture is only served with the key of the lobby', async (t) => {
@@ -347,4 +353,221 @@ test('facematch: random votes never break the rules (400 rounds with random peop
     assert.equal(f.cancel().ok, true);
     assert.equal(f.people.length, n, 'the people stay');
   }
+});
+
+
+// ---------- bis zu 200 Bilder, Namen freiwillig, Vorschaubilder, Duelle pro Person ----------
+
+test('facematch: names are optional and can be given later, in every phase', async (t) => {
+  const { mod, a, b } = await setup(t);
+  const one = await fm(mod, 'add', { img: png });
+  const two = await fm(mod, 'add', { name: '   ', img: png });
+  const three = await fm(mod, 'add', { name: 'Cem', img: png });
+  assert.deepEqual([one.no, two.no, three.no], [1, 2, 3]);
+  await sleep(30);
+  assert.deepEqual(a.state.fm.people.map((p) => [p.no, p.name]), [[1, ''], [2, ''], [3, 'Cem']], 'no name means an empty name, a blank one counts as none');
+  assert.equal((await fm(mod, 'remove', { id: one.id })).ok, true);
+  const four = await fm(mod, 'add', { img: png });
+  assert.equal(four.no, 4, 'a number is never used twice');
+
+  assert.equal((await fm(a, 'rename', { id: two.id, name: 'Anna' })).error, 'forbidden');
+  assert.equal((await fm(mod, 'rename', { id: 'gibts-nicht', name: 'X' })).error, 'person');
+  assert.equal((await fm(mod, 'rename', { id: two.id, name: 'Anna' })).ok, true);
+  assert.equal((await fm(mod, 'rename', { id: four.id, name: 'N'.repeat(80) })).ok, true);
+  await sleep(30);
+  assert.deepEqual(b.state.fm.people.map((p) => p.name), ['Anna', 'Cem', 'N'.repeat(40)]);
+  assert.equal((await fm(mod, 'rename', { id: four.id, name: '' })).ok, true, 'a name can be taken away again');
+
+  // during the voting
+  assert.equal((await fm(mod, 'start')).ok, true);
+  assert.equal((await fm(mod, 'rename', { id: four.id, name: 'Dora' })).ok, true, 'also while people vote');
+  for (const [w, l] of [[two.id, three.id], [two.id, four.id], [three.id, four.id]]) assert.equal((await fm(a, 'vote', { w, l })).ok, true);
+  assert.equal((await fm(mod, 'reveal')).ok, true);
+  await sleep(30);
+  assert.deepEqual(a.state.fm.results.ranking.map((p) => p.name), ['Anna', 'Cem', 'Dora']);
+  assert.deepEqual(a.state.fm.results.ranking.map((p) => p.no), [2, 3, 4]);
+  // after the result: the winner had no name, now it gets one and everybody sees it in the ranking
+  assert.equal((await fm(mod, 'rename', { id: two.id, name: 'Die Siegerin' })).ok, true);
+  await sleep(30);
+  assert.equal(a.state.fm.results.ranking[0].name, 'Die Siegerin');
+  assert.equal(b.state.fm.results.ranking[0].name, 'Die Siegerin');
+});
+
+test('facematch: small versions for lists are served when there is one', async (t) => {
+  const { mod, a, port, code } = await setup(t);
+  const small = Buffer.from(PNG, 'base64');
+  const thumbData = `data:image/jpeg;base64,${fake([0xff, 0xd8, 0xff, 0xe0], 300)}`;
+  const withThumb = await fm(mod, 'add', { img: png, thumb: thumbData });
+  const without = await fm(mod, 'add', { img: png });
+  assert.equal((await fm(mod, 'add', { img: png, thumb: 'kein bild' })).error, 'image');
+  assert.equal((await fm(mod, 'add', { img: png, thumb: `data:image/png;base64,${fake([0x89, 0x50, 0x4e, 0x47], 70 * 1024)}` })).error, 'image', 'a preview is at most 60 KB');
+  await sleep(30);
+  assert.deepEqual(a.state.fm.people.map((p) => p.thumb), [true, false]);
+  const key = a.state.fm.key;
+  const get = async (id, extra = '') => fetch(`http://127.0.0.1:${port}/fm/${code}/${id}?k=${key}${extra}`);
+  const t1 = await get(withThumb.id, '&s=t');
+  assert.equal(t1.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await t1.arrayBuffer()).byteLength, 304);
+  const full = await get(withThumb.id);
+  assert.equal(full.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), small, 'without ?s=t the full picture');
+  const fallback = await get(without.id, '&s=t');
+  assert.equal(fallback.headers.get('content-type'), 'image/png', 'no preview: the full picture comes instead');
+  assert.equal((await get('gibtsnicht', '&s=t')).status, 404);
+});
+
+test('facematch: 200 pictures fit, the 201st does not, and everything can be cleared at once', async (t) => {
+  const { mod, a } = await setup(t);
+  for (let i = 0; i < 200; i++) assert.equal((await fm(mod, 'add', { img: png })).ok, true, `picture ${i + 1}`);
+  assert.equal((await fm(mod, 'add', { img: png })).error, 'full');
+  await sleep(50);
+  assert.equal(a.state.fm.people.length, 200);
+  assert.equal(a.state.fm.max, 200);
+  assert.equal((await fm(a, 'clear')).error, 'forbidden');
+  assert.equal((await fm(mod, 'start')).ok, true);
+  assert.equal((await fm(mod, 'clear')).error, 'phase', 'not while people vote');
+  assert.equal((await fm(mod, 'cancel')).ok, true);
+  assert.equal((await fm(mod, 'clear')).ok, true);
+  await sleep(30);
+  assert.equal(mod.state.fm.people.length, 0);
+  const again = await fm(mod, 'add', { img: png });
+  assert.equal(again.no, 1, 'the numbering starts again after clearing');
+});
+
+test('facematch: duels per person can be chosen, and the automatic value grows with the group', async (t) => {
+  const { Facematch, autoRounds } = await import('../src/facematch.js');
+  assert.deepEqual([2, 4, 5, 12, 13, 40, 100, 150, 200].map(autoRounds), [12, 12, 12, 12, 13, 40, 100, 100, 100]);
+  const f = new Facematch();
+  const add = (n) => { for (let i = 0; i < n; i++) assert.equal(f.addPerson('', png).ok, true); };
+  add(5);
+  assert.equal(f.roundsFor(5), 10, '5 people have only 10 pairs');
+  assert.equal(f.setPerPerson(7).error, 'value');
+  assert.equal(f.setPerPerson(100).ok, true);
+  assert.equal(f.roundsFor(5), 10, 'never more duels than pairs');
+  add(35);
+  assert.equal(f.roundsFor(40), 100);
+  assert.equal(f.setPerPerson(25).ok, true);
+  assert.equal(f.roundsFor(40), 25);
+  assert.equal(f.setPerPerson(0).ok, true);
+  assert.equal(f.roundsFor(40), 40, 'automatic');
+  assert.equal(f.view('x', true).roundsIfStarted, 40);
+  f.setPerPerson(50);
+  assert.equal(f.start().ok, true);
+  assert.equal(f.rounds, 50);
+  assert.equal(f.setPerPerson(12).error, 'phase', 'not during the voting');
+
+  // through the lobby: only the moderator, only before the start
+  const { mod, a } = await setup(t);
+  assert.equal((await fm(a, 'config', { perPerson: 25 })).error, 'forbidden');
+  assert.equal((await fm(mod, 'config', { perPerson: 7 })).error, 'value');
+  assert.equal((await fm(mod, 'config', { perPerson: 25 })).ok, true);
+  await addPeople(mod, ['A', 'B', 'C']);
+  assert.equal(mod.state.fm.perPerson, 25);
+  assert.equal(mod.state.fm.roundsIfStarted, 3);
+  await fm(mod, 'start');
+  await sleep(30);
+  assert.equal(mod.state.fm.rounds, 3);
+});
+
+test('facematch: the pictures of a lobby are limited in total', async () => {
+  const { Facematch } = await import('../src/facematch.js');
+  const f = new Facematch();
+  const big = `data:image/jpeg;base64,${fake([0xff, 0xd8, 0xff, 0xe0], 440 * 1024)}`;
+  let added = 0;
+  while (f.addPerson('', big).ok) added++;
+  assert.ok(added >= 140 && added <= 150, `about 64 MB fit (${added} pictures)`);
+  assert.equal(f.addPerson('', big).error, 'storage');
+  assert.equal(f.addPerson('', png).ok, true, 'a small picture still fits');
+});
+
+test('facematch: a big round with 200 pictures and several voters works', async (t) => {
+  const { mod, a, b } = await setup(t);
+  const t0 = Date.now();
+  const ids = [];
+  for (let i = 0; i < 200; i++) ids.push((await fm(mod, 'add', { img: png })).id);
+  assert.equal((await fm(mod, 'start')).ok, true);
+  await sleep(40);
+  assert.equal(mod.state.fm.rounds, 100, 'automatic: 100 duels each');
+  // Anna and Ben put the pictures in order of their number: the lower one always wins
+  let n = 0;
+  for (const voter of [a, b]) {
+    const seen = new Set();
+    for (let i = 0; i < 100; i++) {
+      const x = ids[i * 2];
+      const y = ids[i * 2 + 1];
+      assert.equal((await fm(voter, 'vote', { w: x, l: y })).ok, true);
+      seen.add(x); seen.add(y);
+      n++;
+    }
+    assert.equal(seen.size, 200);
+  }
+  assert.equal((await fm(a, 'vote', { w: ids[1], l: ids[3] })).error, 'done');
+  assert.equal((await fm(mod, 'reveal')).ok, true);
+  await sleep(60);
+  const res = a.state.fm.results;
+  assert.equal(res.ranking.length, 200);
+  assert.equal(res.total, n);
+  assert.equal(res.ranking.slice(0, 100).every((p) => p.no % 2 === 1), true, 'the 100 winners are the odd numbers');
+  assert.ok(Date.now() - t0 < 20000, 'fast enough');
+});
+
+test('server: messages above the rate limit get an answer instead of being dropped, and so do too big ones', async (t) => {
+  const { mod, port } = await setup(t);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
+  const answers = new Map();
+  ws.on('message', (raw) => { const m = JSON.parse(raw.toString()); if (m.t === 'res') answers.set(m.rid, m); });
+  ws.send(JSON.stringify({ t: 'hello', rid: 1, name: 'Flut', client: 'web', protocol: 1 }));
+  await sleep(100);
+  assert.equal(answers.get(1)?.ok, true);
+  for (let i = 2; i < 402; i++) ws.send(JSON.stringify({ t: 'ping', rid: i }));
+  await sleep(400);
+  assert.equal(answers.size, 401, 'every one of the 400 pings was answered');
+  const rated = [...answers.values()].filter((m) => m.error === 'rate').length;
+  assert.ok(rated > 100 && rated < 400, `some were turned away with "rate" (${rated}), some went through`);
+  // too big for its kind: an answer, not silence
+  await sleep(1200); // the bucket fills up again
+  ws.send(JSON.stringify({ t: 'profile', rid: 900, name: 'x'.repeat(70_000) }));
+  await sleep(150);
+  assert.equal(answers.get(900)?.error, 'too_big');
+  ws.close(); // the server only stops once every connection is closed
+  await sleep(50);
+  void mod;
+});
+
+test('facematch (client): the next duel never repeats a pair and shows every picture about equally often', async () => {
+  const { nextPair, label } = await import('../../client/src/renderer/facematch.js');
+  assert.equal(label({ name: 'Anna', no: 3 }), 'Anna');
+  assert.equal(label({ name: '', no: 17 }), 'Bild 17');
+  const t0 = Date.now();
+  for (const n of [2, 3, 4, 9, 40, 200]) {
+    const people = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, no: i + 1, name: '' }));
+    const pairs = (n * (n - 1)) / 2;
+    const rounds = Math.min(pairs, n <= 12 ? 12 : Math.min(100, n));
+    const ballot = [];
+    const used = new Set();
+    const seen = {};
+    for (let k = 0; k < rounds; k++) {
+      const pair = nextPair(people, ballot);
+      assert.ok(pair, `n=${n}: duel ${k + 1} of ${rounds} exists`);
+      const [a, b] = pair;
+      assert.notEqual(a.id, b.id);
+      const key = [a.id, b.id].sort().join('|');
+      assert.equal(used.has(key), false, `n=${n}: no pair twice`);
+      used.add(key);
+      seen[a.id] = (seen[a.id] ?? 0) + 1;
+      seen[b.id] = (seen[b.id] ?? 0) + 1;
+      // the voter prefers the one with the lower number, so the ratings drift apart like in a real round
+      const win = Number(a.id.slice(1)) < Number(b.id.slice(1)) ? a : b;
+      ballot.push({ w: win.id, l: (win === a ? b : a).id });
+    }
+    if (n <= 4) assert.equal(nextPair(people, ballot), null, `n=${n}: all ${pairs} pairs seen, nothing left`);
+    if (n >= 40) {
+      const counts = Object.values(seen);
+      const fair = Math.ceil((2 * rounds) / n);
+      assert.ok(Math.max(...counts) <= fair + 1, `n=${n}: nobody is shown more than ${fair + 1} times (most: ${Math.max(...counts)})`);
+      if (n === 200) assert.equal(counts.length, 200, 'with 100 duels every one of the 200 pictures was shown');
+    }
+  }
+  assert.ok(Date.now() - t0 < 5000, 'choosing duels is fast');
 });

@@ -171,9 +171,25 @@ export const lobby = {
   chat: (text) => net.send('chat', { text }),
 };
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Adding many pictures: when the server says "rate" (too many messages), wait a moment and ask again. */
+async function fmAdd(name, img, thumb) {
+  let res;
+  for (let i = 0; i < 8; i++) {
+    res = await call('fm', { action: 'add', name, img, thumb }, true);
+    if (res.error !== 'rate') return res;
+    await wait(120 * (i + 1));
+  }
+  return res;
+}
+
 export const fm = {
-  add: (name, img) => call('fm', { action: 'add', name, img }),
+  add: fmAdd,
+  rename: (id, name) => call('fm', { action: 'rename', id, name }),
   remove: (id) => call('fm', { action: 'remove', id }),
+  clear: () => call('fm', { action: 'clear' }),
+  config: (perPerson) => call('fm', { action: 'config', perPerson }),
   start: () => call('fm', { action: 'start' }),
   vote: (w, l) => call('fm', { action: 'vote', w, l }, true),
   reveal: () => call('fm', { action: 'reveal' }),
