@@ -37,7 +37,7 @@ Zum Entwickeln: `npm start` baut und öffnet die App direkt.
 - **Brinkgame.exe (nevercrash.de):** https://nevercrash.de/share/yu9yAw2i
   Das ist nur die Programmhülle von Electron (211 MB, Version 1.0.0.0, Stand 13.11.). Ihr fehlt die Datei
   `resources/app.asar` mit dem Spiel, **allein startet sie das Spiel nicht**. Zum Spielen die portable
-  Datei `Brinkgame-1.5.0-portable.exe` vom Branch `windows-exe` nehmen. Der Link läuft über einen
+  Datei `Brinkgame-1.6.0-portable.exe` vom Branch `windows-exe` nehmen. Der Link läuft über einen
   eigenen Server und kann ablaufen.
 
 ## 2. Den Server starten
@@ -227,10 +227,33 @@ zum Beispiel online ohne Discord. Der Moderator stellt es vor dem Start ein, all
   weiterhin angefragt.
 - Funktioniert in allen Spielarten, auch bei Risiko-Feldern. Das Finale hat seine eigene getippte Antwort.
 
+### Facematch (Duell-Abstimmung mit Bildern)
+
+Eine zweite Spielart neben der Quizshow, nach dem Vorbild der alten Facemash-Seite. In der Lobby wählt der Moderator oben im
+rechten Feld **Spiel: Facematch**. Alle Spieler sind dabei, die Quizregeln und Pakete gelten dann nicht.
+
+1. **Teilnehmer eintragen** (nur der Moderator): Name eintippen und ein Bild wählen, per Ziehen auf die Seite ablegen oder mit
+   **Strg+V** aus der Zwischenablage einfügen. Bilder werden im Browser auf höchstens 640 px verkleinert. Löschen braucht einen
+   zweiten Klick. Mindestens 2, höchstens 30 Teilnehmer.
+2. **Abstimmung starten.** Jeder (alle Spieler und der Moderator) bekommt Duelle mit zwei Bildern und tippt auf das Bild, das
+   besser abschneidet, oder drückt `←` und `→`. Pro Person gibt es so viele Duelle, wie es Paare gibt, höchstens 12. Jedes Paar
+   kommt höchstens einmal, und die Duelle werden mit jeder Wahl ausgeglichener. Zuschauer stimmen nicht ab.
+3. **Ergebnis zeigen** (der Moderator, mit zweitem Klick zur Sicherheit): Alle sehen Podest mit den ersten drei, die gesamte
+   Elo-Wertung (Start 1500, K-Faktor 32, mit Siegen und Niederlagen) und wer wen auf Platz 1 gesetzt hat. Bis dahin sieht niemand
+   die Stimmen der anderen, auch nicht in den Daten, die der Server schickt.
+4. **Neue Runde:** Die Teilnehmer bleiben, nur die Stimmen werden gelöscht. Oder zurück zur Quizshow umschalten.
+
+Technik und Grenzen: Der **Server** hält Teilnehmer, Bilder, Stimmzettel und Ergebnis, nicht die App. Die Bilder liegen nur im
+Arbeitsspeicher der Lobby und verschwinden mit ihr. Sie werden unter `/fm/<Lobbycode>/<Bild>?k=<Schlüssel>` ausgeliefert. Den
+Schlüssel bekommen nur die Mitglieder der Lobby, und der Server liefert nur JPG, PNG, GIF und WebP aus (jeweils anhand der
+ersten Bytes geprüft, höchstens 450 KB je Bild). Wer neu verbindet, behält seinen Stimmzettel. Lade nur Bilder hoch, bei denen
+die Abgebildeten einverstanden sind: Alle Mitspieler sehen Namen und Bilder.
+
 ### Tests
 
 - `node tools/e2e-elim.cjs "" points`, `"" lives`: Browser-Test der beiden Rauswurf-Arten.
 - `node tools/e2e-online.cjs`: Browser-Test mit getippten Antworten und Abstimmung bis zum Sieger.
+- `node tools/e2e-facematch.cjs` (mit `PHONE=1` spielt eine Person auf einem iPhone): Browser-Test von Facematch, mit Bildern, vier Abstimmenden, Ergebnis und neuer Runde.
 - `node tools/fuzz-game.mjs 1500 vote` (auch `lives`, `points`, `off`): Zufallsprüfung der Spiellogik ohne Netzwerk. Tausende
   Spiele mit zufälligen Aktionen, nach jedem Schritt werden feste Regeln geprüft (Reihenfolge, Leben, Rückgängig stellt den
   Zustand exakt her, keine Abstürze). Mit gesteuerter Uhr, also wiederholbar: Dieselbe Zahl liefert dasselbe Spiel.

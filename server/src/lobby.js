@@ -1,7 +1,9 @@
 import { Game, normalizeBoard } from './game.js';
+import { Facematch } from './facematch.js';
 import { cleanText, clampInt, randomId, shuffle, PALETTE } from './util.js';
 
 export const DEFAULT_SETTINGS = {
+  gameType: 'quiz', // 'quiz' = Quizshow mit Board, 'facematch' = Duell-Abstimmung mit Bildern
   answerMode: 'chooser', // 'chooser' = wer das Feld wählt, antwortet; 'buzzer' = alle buzzern
   mode: 'mixed', // 'mixed' = Teams und Einzelspieler gemischt, 'solo' = jeder für sich
   teamsLocked: false, // nur der Moderator teilt Teams ein
@@ -49,6 +51,7 @@ function sanitizeSettings(prev, patch) {
   const s = { ...prev };
   if (!patch || typeof patch !== 'object') return s;
   if (patch.mode === 'mixed' || patch.mode === 'solo') s.mode = patch.mode;
+  if (patch.gameType === 'quiz' || patch.gameType === 'facematch') s.gameType = patch.gameType;
   if (patch.answerMode === 'chooser' || patch.answerMode === 'buzzer') s.answerMode = patch.answerMode;
   for (const key of ['teamsLocked', 'dailyDoubles', 'final', 'negative', 'teamLockout', 'rebuzz', 'anticheat', 'elimination', 'typedAnswers']) {
     if (typeof patch[key] === 'boolean') s[key] = patch[key];
@@ -89,6 +92,7 @@ export class Lobby {
     this.settings = { ...DEFAULT_SETTINGS };
     this.modId = null;
     this.game = null;
+    this.fm = new Facematch();
     this.ac = { log: [], live: new Map(), silent: new Set() };
     this.dirty = false;
     this.emptySince = 0;
@@ -316,7 +320,7 @@ export class Lobby {
 
   updateSettings(actor, patch) {
     if (actor.id !== this.modId) return err('forbidden');
-    if (this.inGame()) return err('in_game');
+    if (this.inGame() || this.fm.phase !== 'setup') return err('in_game');
     this.settings = sanitizeSettings(this.settings, patch);
     if (this.settings.mode === 'solo') {
       for (const m of this.members.values()) m.teamId = null;
@@ -484,6 +488,7 @@ export class Lobby {
   startGame(actor, boardInput) {
     if (actor.id !== this.modId) return err('forbidden');
     if (this.inGame()) return err('in_game');
+    if (this.settings.gameType !== 'quiz' || this.fm.phase !== 'setup') return err('wrong_game');
     if (!this.players.length) return err('no_players');
     if (this.settings.elimination && this.entities().length < 2) return err('elim_min');
     if (this.settings.anticheat) {
@@ -552,6 +557,36 @@ export class Lobby {
       case 'end': return game.end(a);
       default: return err('unknown_action');
     }
+  }
+
+  // ---------- Facematch ----------
+
+  /** Everything Facematch does: the moderator sets up and shows the result, players and the moderator vote. */
+  fmAction(actor, action, args = {}) {
+    const member = this.members.get(actor.id);
+    if (!member) return err('member');
+    const isMod = actor.id === this.modId;
+    if (['add', 'remove', 'start', 'reveal', 'cancel'].includes(action)) {
+      if (!isMod) return err('forbidden');
+    } else if (action === 'vote') {
+      if (member.role !== 'player' && !isMod) return err('role');
+    } else {
+      return err('unknown_action');
+    }
+    if (this.settings.gameType !== 'facematch') return err('wrong_game');
+    if (this.inGame()) return err('in_game');
+    const fm = this.fm;
+    let res;
+    switch (action) {
+      case 'add': res = fm.addPerson(args.name, args.img); break;
+      case 'remove': res = fm.removePerson(String(args.id ?? '')); break;
+      case 'start': res = fm.start(); break;
+      case 'vote': res = fm.vote(member.id, String(args.w ?? ''), String(args.l ?? ''), member.name); break;
+      case 'reveal': res = fm.reveal(Object.fromEntries([...this.members.values()].map((m) => [m.id, m.name]))); break;
+      default: res = fm.cancel();
+    }
+    if (res.ok) this.touch();
+    return res;
   }
 
   // ---------- anti-cheat ----------
@@ -641,6 +676,7 @@ export class Lobby {
       hasPassword: !!this.password,
       inGame: this.inGame(),
       mod: this.members.get(this.modId)?.name ?? '',
+      game: this.settings.gameType,
       packs: this.settings.packs.map((p) => p.name).slice(0, 8),
     };
   }
@@ -689,6 +725,7 @@ export class Lobby {
         you: { id: member.id, role: member.role, teamId: member.teamId, entity: this.entityOf(member.id) },
         lobby,
         game: this.game ? this.game.view(member.role, member.id) : null,
+        fm: this.settings.gameType === 'facematch' ? this.fm.view(member.id, member.id === this.modId) : null,
       });
     }
   }

@@ -5,6 +5,7 @@ import { cleanText, randomCode, randomId, randomToken, safeEqual, iceServers } f
 export const PROTOCOL = 1;
 const SMALL_MSG_LIMIT = 64 * 1024;
 const BIG_MSG_LIMIT = 24 * 1024 * 1024; // board upload with embedded images
+const FM_ADD_LIMIT = 700 * 1024; // one picture for Facematch (the server accepts up to 450 KB of image data)
 const SESSION_TTL_MS = 10 * 60_000;
 const RATE_PER_SEC = 80;
 
@@ -57,7 +58,8 @@ export class Hub {
         return;
       }
       if (!msg || typeof msg.t !== 'string') return;
-      if (raw.length > SMALL_MSG_LIMIT && msg.t !== 'game.start') return;
+      const limit = msg.t === 'game.start' ? BIG_MSG_LIMIT : msg.t === 'fm' && msg.action === 'add' ? FM_ADD_LIMIT : SMALL_MSG_LIMIT;
+      if (raw.length > limit) return;
       try {
         this._onMessage(conn, msg);
       } catch (e) {
@@ -218,6 +220,8 @@ export class Hub {
         return needLobby() && reply(lobby.backToLobby(session));
       case 'game.do':
         return needLobby() && reply(lobby.gameAction(session, msg.action, msg));
+      case 'fm':
+        return needLobby() && reply(lobby.fmAction(session, msg.action, msg));
 
       case 'ac.consent':
         return needLobby() && reply(lobby.acConsent(session, !!msg.ok));

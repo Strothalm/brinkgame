@@ -312,6 +312,7 @@ export function Browser() {
                 </small>
               </div>
               {l.hasPassword && <Icon name="lock" size={16} />}
+              {l.game === 'facematch' && <span class="tag">Facematch</span>}
               {l.inGame && <span class="tag warn">Runde läuft</span>}
               <span class="lobby-count"><Icon name="users" size={15} />{l.players}/{l.max}</span>
               <Btn kind="primary" onClick={() => join(l.code, l.hasPassword)}>{l.inGame || asSpectator ? 'Zuschauen' : 'Beitreten'}</Btn>

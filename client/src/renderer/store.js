@@ -35,6 +35,7 @@ export const S = {
   lobbyList: [],
   lobby: null,
   game: null,
+  fm: null, // Facematch: Teilnehmer, eigene Stimmen, Ergebnis (nur wenn die Lobby Facematch spielt)
   you: null,
   clockOffset: 0,
   ac: { live: {}, log: [], unseen: 0 },
@@ -123,6 +124,11 @@ export function isOut(entId) {
   return !!g?.elim && !!entId && (g.elim.out.includes(entId) || !(entId in g.scores));
 }
 
+/** Is the lobby playing Facematch, and has the voting started (or is it over)? */
+export function fmRunning() {
+  return S.lobby?.settings.gameType === 'facematch' && !!S.fm && S.fm.phase !== 'setup';
+}
+
 export function isMod() {
   return S.you?.role === 'mod';
 }
@@ -154,6 +160,16 @@ export const ERRORS = {
   nothing: 'Es gibt nichts zum Rückgängigmachen.',
   paused: 'Das Spiel ist pausiert.',
   is_mod: 'Der Moderator kann die Rolle nicht wechseln. Übergib zuerst die Moderation.',
+  wrong_game: 'Das geht in dieser Spielart nicht.',
+  too_few: 'Für Facematch braucht es mindestens zwei Teilnehmer.',
+  image: 'Mit diesem Bild geht es nicht. Nimm ein JPG, PNG, GIF oder WebP.',
+  image_big: 'Das Bild ist zu groß.',
+  name: 'Gib zuerst einen Namen ein.',
+  person: 'Diese Auswahl gibt es nicht (mehr).',
+  done: 'Du hast schon alle Duelle abgestimmt.',
+  dup: 'Dieses Duell hattest du schon.',
+  phase: 'Das geht gerade nicht.',
+  role: 'Das darfst du hier nicht.',
 };
 
 export function errorText(code) {

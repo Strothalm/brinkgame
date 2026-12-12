@@ -4,6 +4,7 @@ import * as act from '../actions.js';
 import { draft } from '../actions.js';
 import { allPacks, getPack, packStats, selectionCapacity, rerollColumn, rerollClue, rerollFinal, imageSrc, DIFFICULTIES, diffLabel, rowLevels, parseDiff, toggleDiff } from '../packs.js';
 import { Avatar, Btn, Icon, Toggle, Seg, Field, Modal, LazyInput, Empty } from './common.jsx';
+import { FacematchSetup } from './facematch.jsx';
 
 // ---------- members and teams ----------
 
@@ -67,7 +68,8 @@ function People() {
   const solo = players.filter((m) => !m.teamId);
   const spectators = lobby.members.filter((m) => m.role === 'spectator');
   const modMember = member(lobby.modId);
-  const mixed = lobby.settings.mode === 'mixed';
+  const facematch = lobby.settings.gameType === 'facematch';
+  const mixed = lobby.settings.mode === 'mixed' && !facematch;
   const teamsOpen = mixed && (mod || !lobby.settings.teamsLocked);
   const [shuffleN, setShuffleN] = useState(2);
 
@@ -96,7 +98,7 @@ function People() {
             )}
           </div>
         )}
-        {!mixed && <p class="muted pad">Modus „Jeder für sich“: Es gibt keine Teams.</p>}
+        {!mixed && <p class="muted pad">{facematch ? 'Bei Facematch stimmt jeder für sich ab, Teams gibt es nicht.' : 'Modus „Jeder für sich“: Es gibt keine Teams.'}</p>}
 
         {lobby.teams.map((t) => <TeamCard key={t.id} team={t} />)}
 
@@ -508,11 +510,18 @@ export function LobbyView() {
   const acOpen = lobby.settings.anticheat ? players.filter((m) => m.ac === 'pending' || m.ac === 'declined') : [];
   const ended = S.game?.phase === 'ended';
   const tooFew = lobby.settings.elimination && lobby.entities.length < 2;
+  const fmGame = lobby.settings.gameType === 'facematch';
   return (
     <div class="lobby">
       <People />
       <section class="panel config">
-        {mod ? (
+        {mod && (
+          <div class="game-switch">
+            <span class="label">Spiel</span>
+            <Seg value={lobby.settings.gameType} onChange={(gameType) => act.lobby.settings({ gameType })} options={[{ value: 'quiz', label: 'Quizshow' }, { value: 'facematch', label: 'Facematch' }]} />
+          </div>
+        )}
+        {fmGame ? <FacematchSetup /> : mod ? (
           <>
             <header class="panel-head tabs">
               <Seg value={tab} onChange={setTab} options={[{ value: 'packs', label: `Pakete${chosen ? ` (${chosen})` : ''}` }, { value: 'rules', label: 'Regeln' }, { value: 'presets', label: 'Voreinstellungen' }]} />

@@ -141,6 +141,7 @@ function open() {
       // the server no longer knows our seat (restart or timeout)
       S.lobby = null;
       S.game = null;
+      S.fm = null;
       S.you = null;
       if (S.screen === 'room') S.screen = 'browser';
       toast('Die Lobby gibt es nicht mehr.', 'warn');
@@ -246,6 +247,7 @@ export function disconnect(silent = false) {
   socket?.close();
   S.lobby = null;
   S.game = null;
+  S.fm = null;
   S.you = null;
   S.conn.status = 'off';
   if (!silent) {
@@ -261,6 +263,12 @@ export function audioUrl(snd) {
   return m && base ? `${base}/audio/dz/${m[1]}` : '';
 }
 
+/** Address of a Facematch picture. The key in it only goes to members of the lobby. */
+export function fmImageUrl(id) {
+  const base = S.conn.server ? parseServer(S.conn.server.url)?.http : '';
+  return base && S.lobby && S.fm ? `${base}/fm/${S.lobby.code}/${id}?k=${S.fm.key}` : '';
+}
+
 export function isOnline() {
   return ws?.readyState === 1 && S.conn.status === 'online';
 }
@@ -272,6 +280,7 @@ on('state', (msg) => {
   const prevGame = S.game;
   S.lobby = msg.lobby;
   S.game = msg.game;
+  S.fm = msg.fm ?? null;
   S.you = msg.you;
   if (S.screen !== 'room' && S.screen !== 'settings' && S.screen !== 'packs') S.screen = 'room';
   emit();
@@ -281,6 +290,7 @@ on('state', (msg) => {
 on('lobby.closed', (msg) => {
   S.lobby = null;
   S.game = null;
+  S.fm = null;
   S.you = null;
   const text = { kicked: 'Du wurdest aus der Lobby entfernt.', timeout: 'Du warst zu lange getrennt.', closed: 'Die Lobby wurde geschlossen.' }[msg.reason];
   if (text) toast(text, 'warn');

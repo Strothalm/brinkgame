@@ -69,6 +69,26 @@ export function createServer(options = {}) {
       res.end(JSON.stringify(hub.info()));
       return;
     }
+    // Facematch pictures: /fm/<lobby code>/<picture id>?k=<key of the lobby>. The key only goes to members of the lobby.
+    const fmImage = url.pathname.match(/^\/fm\/([A-Za-z0-9]{1,8})\/([A-Za-z0-9_-]{1,24})$/);
+    if (fmImage && (req.method === 'GET' || req.method === 'HEAD')) {
+      const lobby = hub.lobbies.get(fmImage[1].toUpperCase());
+      const person = lobby && url.searchParams.get('k') === lobby.fm.key ? lobby.fm.person(fmImage[2]) : null;
+      if (!person) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('not found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': person.mime,
+        'Content-Length': person.buf.length,
+        'Cache-Control': 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      });
+      res.end(req.method === 'HEAD' ? undefined : person.buf);
+      return;
+    }
     const sound = url.pathname.match(/^\/audio\/dz\/(\d{1,12})$/);
     if (sound && (req.method === 'GET' || req.method === 'HEAD')) {
       if (!allowPreviewRequest()) {

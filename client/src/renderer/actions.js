@@ -138,6 +138,7 @@ export async function leaveLobby() {
   rtc.stopVoice();
   S.lobby = null;
   S.game = null;
+  S.fm = null;
   S.you = null;
   stopAnticheat();
   go('browser');
@@ -168,6 +169,15 @@ export const lobby = {
   teamShuffle: (count) => call('team.shuffle', { count }),
   consent: (ok) => call('ac.consent', { ok }),
   chat: (text) => net.send('chat', { text }),
+};
+
+export const fm = {
+  add: (name, img) => call('fm', { action: 'add', name, img }),
+  remove: (id) => call('fm', { action: 'remove', id }),
+  start: () => call('fm', { action: 'start' }),
+  vote: (w, l) => call('fm', { action: 'vote', w, l }, true),
+  reveal: () => call('fm', { action: 'reveal' }),
+  cancel: () => call('fm', { action: 'cancel' }),
 };
 
 export function game(action, data = {}, quiet = false) {

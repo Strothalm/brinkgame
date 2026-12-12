@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { S, isMod, member, openModal, toast } from '../store.js';
+import { S, isMod, member, openModal, toast, fmRunning } from '../store.js';
 import * as act from '../actions.js';
 import { Btn, Icon, Logo } from './common.jsx';
 import { Podium, VoiceBar } from './cams.jsx';
 import { LobbyView } from './lobby.jsx';
 import { Stage, ModPanel } from './game.jsx';
+import { FacematchStage } from './facematch.jsx';
 
 function Chat({ onClose }) {
   const [text, setText] = useState('');
@@ -86,15 +87,16 @@ export function Room() {
   }, [chatOpen, S.chat.length]);
   if (!S.lobby) return <div class="screen center"><p class="stage-note"><span class="pulse" />Verbinde mit der Lobby …</p></div>;
   const g = S.game;
-  const playing = !!g;
-  const showLobby = !g;
+  const fmOn = fmRunning();
+  const playing = !!g || fmOn;
+  const showLobby = !g && !fmOn;
   return (
-    <div class={`room ${playing ? 'playing' : 'in-lobby'} ${isMod() && playing ? 'with-mod' : ''}`}>
+    <div class={`room ${playing ? 'playing' : 'in-lobby'} ${isMod() && !!g ? 'with-mod' : ''}`}>
       <TopBar chatOpen={chatOpen} setChatOpen={setChatOpen} unread={!chatOpen && S.chat.length > seen} />
       {S.conn.status !== 'online' && <div class="reconnect-bar"><span class="pulse" />Verbindung unterbrochen. Brinkgame verbindet sich gerade neu, dein Platz bleibt reserviert.</div>}
       <main class="room-main">
-        {showLobby ? <LobbyView /> : <Stage />}
-        {playing && isMod() && <ModPanel />}
+        {showLobby ? <LobbyView /> : g ? <Stage /> : <FacematchStage />}
+        {!!g && isMod() && <ModPanel />}
         {chatOpen && <Chat onClose={() => setChatOpen(false)} />}
       </main>
       <footer class="room-foot">
