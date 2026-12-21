@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block titel %}{{ p.titel if p else 'Neues Projekt' }}{% endblock %}
+{% block inhalt %}
+<article class="mittel">
+<p><a href="{{ url_for('admin_projekte') }}">Alle Projekte</a></p>
+<h1>{{ p.titel if p else 'Neues Projekt' }}</h1>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <label>Titel<input name="titel" required maxlength="100" value="{{ p.titel if p }}"></label>
+  <label>Kurzbeschreibung für die Übersicht<input name="kurz" required maxlength="160" value="{{ p.kurz if p }}"></label>
+  <label>Beschreibung<textarea name="beschreibung" required maxlength="4000" rows="8">{{ p.beschreibung if p }}</textarea></label>
+  <label>Leitung<input name="leitung" required maxlength="100" value="{{ p.leitung if p }}"></label>
+  <label>Ort (optional)<input name="ort" maxlength="100" value="{{ p.ort if p }}"></label>
+  <label>Mitbringen (optional)<input name="mitbringen" maxlength="300" value="{{ p.mitbringen if p }}"></label>
+  <label>Plätze<input type="number" name="plaetze" required min="1" max="999" value="{{ p.plaetze if p else 20 }}"></label>
+  <label class="haken"><input type="checkbox" name="aktiv" value="ja" {{ 'checked' if not p or p.aktiv }}> Für Schüler sichtbar</label>
+  <button>Projekt speichern</button>
+</form>
+{% if p %}<form method="post" action="{{ url_for('projekt_weg', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="text">Projekt löschen</button></form>{% endif %}
+</article>
+{% endblock %}

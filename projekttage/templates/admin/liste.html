@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block titel %}Schüler{% endblock %}
+{% macro kopf(key, text) %}<th {% if sort == key %}aria-sort="{{ 'descending' if ab else 'ascending' }}"{% endif %}><a href="{{ url_for('admin', sort=key, ab='1' if sort == key and not ab else None, **filter_) }}">{{ text }}{% if sort == key %} {{ '↓' if ab else '↑' }}{% endif %}</a></th>{% endmacro %}
+{% block inhalt %}
+<h1>Schüler <small>{{ zeilen|length }} von {{ gesamt }}</small></h1>
+<form class="filter" method="get">
+  <input type="hidden" name="sort" value="{{ sort }}">{% if ab %}<input type="hidden" name="ab" value="1">{% endif %}
+  <label>Suche<input name="q" value="{{ a.get('q', '') }}" placeholder="Name oder E-Mail"></label>
+  <label>Klasse<select name="klasse"><option value="">Alle</option>{% for k in klassen %}<option {{ 'selected' if a.get('klasse') == k }}>{{ k }}</option>{% endfor %}</select></label>
+  <label>Projekt<select name="projekt"><option value="">Alle</option>{% for p in projekte %}<option value="{{ p.id }}" {{ 'selected' if a.get('projekt') == p.id|string }}>{{ p.titel }}</option>{% endfor %}</select></label>
+  <label>Auf Platz<select name="rang"><option value="">Egal</option>{% for r in range(1, PLAETZE + 1) %}<option {{ 'selected' if a.get('rang') == r|string }}>{{ r }}</option>{% endfor %}</select></label>
+  <label>Spezielle Schüler<select name="hinweis"><option value="">Alle Schüler</option>
+    {% for k, t in [('alle', 'Mit Hinweis'), ('konflikt', 'Hat ungeeignetes Projekt gewählt')] + HINWEISE.items()|list + [('keine', 'Ohne Hinweis')] %}<option value="{{ k }}" {{ 'selected' if a.get('hinweis') == k }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Wahl<select name="status"><option value="">Alle</option><option value="fertig" {{ 'selected' if a.get('status') == 'fertig' }}>Vollständig</option><option value="offen" {{ 'selected' if a.get('status') == 'offen' }}>Unvollständig</option></select></label>
+  <button>Filtern</button>
+  {% if filter_ %}<a href="{{ url_for('admin') }}">Zurücksetzen</a>{% endif %}
+  <a class="export" href="{{ url_for('export', sort=sort, ab='1' if ab else None, **filter_) }}">Als Excel-Liste (CSV)</a>
+</form>
+<div class="tabelle"><table>
+<thead><tr>{{ kopf('name', 'Name') }}{{ kopf('klasse', 'Klasse') }}{{ kopf('email', 'E-Mail') }}{% for r in range(1, PLAETZE + 1) %}{{ kopf('wahl%d' % r, 'Wahl %d' % r) }}{% endfor %}{{ kopf('hinweise', 'Hinweise') }}{{ kopf('geaendert', 'Geändert') }}</tr></thead>
+<tbody>
+{% for z in zeilen %}
+<tr><td><a href="{{ url_for('admin_schueler', sid=z.id) }}">{{ z.name or 'Name fehlt' }}</a></td><td>{{ z.klasse or '' }}</td><td>{{ z.email }}</td>
+{% for r in range(1, PLAETZE + 1) %}{% set w = z.wahl.get(r) %}<td {% if w and w.projekt_id in z.konflikte %}class="konflikt" title="Für dieses Projekt als nicht geeignet eingetragen"{% endif %}>{{ w.titel if w }}</td>{% endfor %}
+<td>{% for h in z.hinweise %}<span class="hinweis {{ h.art }}" title="{{ h.notiz }}">{{ HINWEISE[h.art] }}{% if h.titel %}: {{ h.titel }}{% endif %}</span>{% endfor %}</td>
+<td class="zahl">{{ z.geaendert|zeit }}</td></tr>
+{% else %}<tr><td colspan="{{ PLAETZE + 5 }}" class="leer">{{ 'Kein Schüler passt zu diesen Filtern.' if filter_ else 'Noch hat sich niemand angemeldet.' }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

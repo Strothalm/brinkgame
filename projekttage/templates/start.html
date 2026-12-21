@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block titel %}Projektwahl{% endblock %}
+{% block inhalt %}
+<div class="wahlseite">
+<section>
+<h1>Welche Projekte möchtest du machen?</h1>
+<p>{% if offen %}Öffne ein Projekt, lies die Beschreibung und setze es auf einen Platz.{% else %}Die Projektwahl ist geschlossen.{% endif %}</p>
+<ul class="projekte">
+{% for p in projekte %}
+<li><a href="{{ url_for('projekt', pid=p.id) }}">
+  {% if raenge.get(p.id) %}<span class="rang">{{ raenge[p.id] }}</span>{% endif %}
+  <h2>{{ p.titel }}</h2><p>{{ p.kurz }}</p><p class="leise">Leitung: {{ p.leitung }}</p></a></li>
+{% else %}<li class="leer">Es sind noch keine Projekte eingetragen. Schau später wieder vorbei.</li>{% endfor %}
+</ul>
+</section>
+<aside>
+<h2>Deine Top {{ PLAETZE }}</h2>
+<ol class="top">
+{% for r in range(1, PLAETZE + 1) %}{% set p = wahl.get(r) %}
+<li><span class="rang {{ 'frei' if not p }}">{{ r }}</span>
+{% if p %}<span>{{ p.titel }}{% if not p.aktiv %} <em>(wird nicht mehr angeboten)</em>{% endif %}</span>
+{% if offen %}<form method="post" action="{{ url_for('wahl_entfernen', rang=r) }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="text" aria-label="{{ p.titel }} entfernen">Entfernen</button></form>{% endif %}
+{% else %}<span class="leise">Noch frei</span>{% endif %}</li>
+{% endfor %}
+</ol>
+{% if wahl|length == PLAETZE %}<p class="stand fertig">Fertig. Alle {{ PLAETZE }} Plätze sind gespeichert.</p>
+{% else %}<p class="stand">{{ wahl|length }} von {{ PLAETZE }} Plätzen gespeichert.</p>{% endif %}
+{% if offen and cfg.ANMELDESCHLUSS %}<p class="leise">Du kannst bis {{ cfg.ANMELDESCHLUSS.strftime('%d.%m.%Y, %H:%M') }} Uhr ändern.</p>{% endif %}
+</aside>
+</div>
+{% endblock %}

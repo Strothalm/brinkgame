@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block titel %}{{ p.titel }}{% endblock %}
+{% block inhalt %}
+<article class="mittel">
+<p><a href="{{ url_for('start') }}">Alle Projekte</a></p>
+<h1>{{ p.titel }}</h1>
+<p class="fliess">{{ p.beschreibung }}</p>
+<dl>
+<dt>Leitung</dt><dd>{{ p.leitung }}</dd>
+{% if p.ort %}<dt>Ort</dt><dd>{{ p.ort }}</dd>{% endif %}
+<dt>Plätze</dt><dd>{{ p.plaetze }}</dd>
+{% if p.mitbringen %}<dt>Mitbringen</dt><dd>{{ p.mitbringen }}</dd>{% endif %}
+</dl>
+{% if offen %}
+<h2>Auf welchen Platz?</h2>
+<form method="post" action="{{ url_for('waehlen', pid=p.id) }}" class="plaetze">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+{% for r in range(1, PLAETZE + 1) %}{% set w = wahl.get(r) %}
+<button name="rang" value="{{ r }}" class="{{ 'hier' if w and w.id == p.id }}"><b>{{ r }}</b><span>{% if not w %}Noch frei{% elif w.id == p.id %}Dieses Projekt{% else %}Jetzt: {{ w.titel }}{% endif %}</span></button>
+{% endfor %}
+</form>
+{% endif %}
+</article>
+{% endblock %}
