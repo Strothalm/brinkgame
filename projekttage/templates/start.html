@@ -8,7 +8,7 @@
 {% for p in projekte %}
 <li><a href="{{ url_for('projekt', pid=p.id) }}">
   {% if raenge.get(p.id) %}<span class="rang">{{ raenge[p.id] }}</span>{% endif %}
-  <h2>{{ p.titel }}</h2><p>{{ p.kurz }}</p><p class="leise">Leitung: {{ p.leitung }}</p></a></li>
+  <h2>{{ p.titel }}</h2><p>{{ p.kurz }}</p><p class="leise">Leitung: {{ p.leitung }}<br>Schwierigkeit {{ p.schwierigkeit }} von 5</p></a></li>
 {% else %}<li class="leer">Es sind noch keine Projekte eingetragen. Schau später wieder vorbei.</li>{% endfor %}
 </ul>
 </section>

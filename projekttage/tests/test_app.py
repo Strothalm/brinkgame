@@ -6,6 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app as modul  # noqa: E402
+from dokumente import csv_zelle  # noqa: E402
+from einteilung import empfehlen, jahrgang  # noqa: E402
 
 PW = "ein-langes-passwort"
 ENV = {"SCHUL_DOMAINS": "schule.example", "KLASSEN": "5a,10b", "SECRET_KEY": "x" * 40}
@@ -135,7 +137,7 @@ class Zugriff(Basis):
         c = self.schueler()
         for regel in self.app.url_map.iter_rules():
             if regel.rule.startswith("/admin") and regel.endpoint != "admin_login":
-                url = re.sub(r"<[^>]+>", "1", regel.rule)
+                url = re.sub(r"<[^>]+>", "1", regel.rule.replace("<any(csv,pdf):art>", "pdf"))
                 r = self.post(c, url, sicher="ja") if "GET" not in regel.methods else c.get(url)
                 self.assertEqual((r.status_code, r.location), (302, "/admin/anmelden"), url)
         self.assertEqual(len(self.sql("SELECT * FROM schueler")), 1)
@@ -218,21 +220,132 @@ class Verwaltung(Basis):
             self.assertEqual(len(self.namen("sort=" + s + "&ab=1")), 2)
 
     def test_export(self):
-        self.assertEqual(modul.csv_zelle("=1+1"), "'=1+1")
+        self.assertEqual(csv_zelle("=1+1"), "'=1+1")
         self.assertIn("Mia Kurz;5a;mia@schule.example;P2", self.a.get("/admin/export.csv?klasse=5a").text)
 
     def test_projekt_und_loeschen(self):
         self.post(self.a, "/admin/projekt/neu", titel="<b>Neu</b>", kurz="k", beschreibung="b", leitung="L",
-                  plaetze=5, aktiv="ja")
+                  plaetze=5, aktiv="ja", schwierigkeit=5)
         self.assertIn("&lt;b&gt;Neu", self.mia.get("/").text)
         self.post(self.a, "/admin/projekt/2/loeschen")
         self.assertEqual(len(self.sql("SELECT * FROM projekte WHERE id=2")), 1)  # gewählt, bleibt
         self.post(self.a, "/admin/daten", bestaetigung="nein")
         self.assertEqual(len(self.sql("SELECT * FROM schueler")), 2)
         self.post(self.a, "/admin/daten", bestaetigung="ALLES LÖSCHEN")
-        for t in ("schueler", "wahlen", "hinweise"):
+        for t in ("schueler", "wahlen", "hinweise", "einteilung", "staende"):
             self.assertEqual(self.sql(f"SELECT * FROM {t}"), [])
         self.assertEqual(self.mia.get("/").status_code, 302)
+
+    def test_projekt_braucht_stufe_1_bis_5(self):
+        for stufe in (0, 6, ""):
+            r = self.post(self.a, "/admin/projekt/neu", titel="X", kurz="k", beschreibung="b", leitung="L",
+                          plaetze=5, schwierigkeit=stufe)
+            self.assertEqual(r.status_code, 400)
+
+
+def person(stufe, *wuensche, los=0):
+    return {"jahrgang": stufe, "wuensche": list(wuensche), "los": los}
+
+
+class Verteilung(unittest.TestCase):
+    def test_jahrgang(self):
+        self.assertEqual([jahrgang(k) for k in ("5a", "10b", "EF", "Q2", "11", None)], [5, 10, 11, 13, 11, 0])
+
+    def test_aeltere_zuerst_nur_bei_schwierigen_und_vollen_projekten(self):
+        s = {1: person(5, "A", "B", los=1), 2: person(10, "A", "B", los=2)}
+        voll = {"A": {"frei": 1, "schwierigkeit": 5}, "B": {"frei": 9, "schwierigkeit": 1}}
+        self.assertEqual(empfehlen(s, voll), {1: "B", 2: "A"})
+        voll["A"]["schwierigkeit"] = 3  # leicht: das Los zählt, nicht das Alter
+        self.assertEqual(empfehlen(s, voll), {1: "A", 2: "B"})
+        self.assertEqual(empfehlen(s, {**voll, "A": {"frei": 2, "schwierigkeit": 5}}), {1: "A", 2: "A"})
+
+    def test_aelterer_verdraengt_auch_mit_spaeterem_wunsch(self):
+        s = {1: person(5, "A"), 2: person(10, "B", "A", los=2), 3: person(10, "B", los=1)}
+        p = {"A": {"frei": 1, "schwierigkeit": 4}, "B": {"frei": 1, "schwierigkeit": 1}}
+        self.assertEqual(empfehlen(s, p), {1: None, 2: "A", 3: "B"})
+
+    def test_nie_ueber_kapazitaet(self):
+        import random
+        z = random.Random(1)
+        p = {i: {"frei": z.randint(0, 9), "schwierigkeit": z.randint(1, 5)} for i in range(12)}
+        s = {i: person(z.randint(5, 13), *z.sample(range(12), z.randint(0, 5)), los=z.random()) for i in range(300)}
+        e = empfehlen(s, p)
+        for pid in p:
+            self.assertLessEqual(sum(v == pid for v in e.values()), p[pid]["frei"])
+        for sid, pid in e.items():
+            for w in s[sid]["wuensche"]:  # kein besserer Wunsch hat noch Platz
+                if w == pid:
+                    break
+                self.assertEqual(sum(v == w for v in e.values()), p[w]["frei"])
+
+
+class Einteilung(Basis):
+    def setUp(self):
+        super().setUp()
+        self.sql("UPDATE projekte SET plaetze=1, schwierigkeit=5 WHERE id=1")
+        for mail, name, klasse in (("mia", "Mia Kurz", "5a"), ("tom", "Tom Şahin", "10b")):
+            c = self.schueler(mail + "@schule.example", name, klasse)
+            self.post(c, "/projekt/1/waehlen", rang=1)
+            self.post(c, "/projekt/2/waehlen", rang=2)
+        self.a = self.admin()
+
+    def plan(self):
+        return {z["schueler_id"]: z["projekt_id"] for z in self.sql("SELECT * FROM einteilung")}
+
+    def test_empfehlung_und_admin_hat_das_letzte_wort(self):
+        self.post(self.a, "/admin/einteilung/empfehlen")
+        self.assertEqual(self.plan(), {1: 2, 2: 1})
+        self.post(self.a, "/admin/einteilung", p1="1", a1="programm", p2="programm", a2="programm")
+        self.post(self.a, "/admin/einteilung/empfehlen")
+        self.assertEqual(self.plan(), {1: 1, 2: 2})
+        self.post(self.a, "/admin/einteilung", p2="1", a2="programm")  # auch über die Kapazität
+        self.assertIn("1 zu viel", self.a.get("/admin/einteilung").text)
+        self.post(self.a, "/admin/einteilung", p1="kein", a1="1", p2="programm", a2="1")
+        self.post(self.a, "/admin/einteilung/empfehlen")
+        self.assertEqual(self.plan(), {1: None, 2: 1})
+        self.assertEqual(self.post(self.a, "/admin/einteilung", p1="99", a1="kein").status_code, 400)
+        self.assertEqual(self.plan()[1], None)
+
+    def test_ungeeignet_wird_beachtet(self):
+        self.post(self.a, "/admin/schueler/2/hinweis", art="ungeeignet", projekt=1)
+        self.post(self.a, "/admin/einteilung/empfehlen")
+        self.assertEqual(self.plan(), {1: 1, 2: 2})
+
+    def test_stand_bleibt_unveraendert(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        self.post(self.a, "/admin/schueler/2/hinweis", art="sonstiges", notiz="Geheim")
+        self.post(self.a, "/admin/einteilung/empfehlen")
+        self.post(self.a, "/admin/stand/neu", name="Endgültig <b>")
+        pdf, tab = (self.a.get("/admin/stand/1." + x).data for x in ("pdf", "csv"))
+        text = "".join(s.extract_text() for s in PdfReader(BytesIO(pdf)).pages)
+        self.assertIn("Tom Şahin", text)
+        self.assertNotIn("Geheim", text)
+        self.assertNotIn("tom@", text)
+        self.assertIn("tom@schule.example;P1;1", tab.decode())
+        self.post(self.a, "/admin/einteilung", p2="3", a2="programm")
+        self.assertEqual(self.a.get("/admin/stand/1.pdf").data, pdf)
+        with self.assertRaises(modul.sqlite3.IntegrityError):
+            self.sql("UPDATE staende SET name='x'")
+        self.post(self.a, "/admin/daten", bestaetigung="ALLES LÖSCHEN")
+        self.assertEqual(self.a.get("/admin/stand/1.pdf").status_code, 404)
+
+    def test_pdf_exporte(self):
+        for url in ("/admin/export.pdf", "/admin/projekte.pdf", "/admin/projekte.csv"):
+            r = self.a.get(url)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.data[:4] == b"%PDF", url.endswith("pdf"))
+
+    def test_alte_datenbank_wird_ergaenzt(self):
+        pfad = self.tmp.name + "/alt.db"
+        con = modul.verbinden(pfad)
+        con.execute("CREATE TABLE projekte(id INTEGER PRIMARY KEY, titel TEXT, plaetze INTEGER)")
+        con.execute("INSERT INTO projekte VALUES(1,'Alt',5)")
+        con.close()
+        modul.create_app({**ENV, "DATENBANK": pfad}, testmodus=True)
+        con = modul.verbinden(pfad)
+        self.assertEqual(con.execute("SELECT schwierigkeit FROM projekte").fetchone()[0], 1)
+        con.close()
 
 
 if __name__ == "__main__":

@@ -2,7 +2,22 @@
 
 Website für die Projektwahl. Schüler melden sich mit einem Code an, der an ihre Schul-E-Mail geht,
 geben Name und Klasse an, lesen die Projektbeschreibungen und speichern ihre Top 5.
-Die Verwaltung unter `/admin` zeigt alle Schüler sortier- und filterbar und exportiert sie für Excel.
+Die Verwaltung unter `/admin` zeigt alle Schüler sortier- und filterbar, schlägt eine Einteilung vor
+und speichert alles als PDF oder Tabelle (CSV).
+
+## Einteilung
+
+Jedes Projekt hat eine maximale Schüleranzahl und einen Schwierigkeitsgrad von 1 bis 5. Unter „Einteilung“
+schlägt das Programm vor, wer in welches Projekt kommt:
+
+- Jeder bekommt möglichst seinen höchsten Wunsch.
+- Bei zu vielen Anfragen kommen in Projekten ab Stufe 4 ältere Jahrgänge zuerst. In den anderen zählt der
+  höhere Wunsch, danach das Los. Das Los steht pro Person fest, neu berechnen würfelt also nicht neu.
+- „Für Projekt nicht geeignet“ schließt das Projekt aus. Ohne Projektangabe schließt es alle aus.
+
+Admins können jeden Platz von Hand ändern, auch über die Kapazität hinaus. Diese Plätze bleiben bei
+jeder neuen Berechnung bestehen. Ein gespeicherter Stand (PDF und Tabelle) ist danach unveränderlich,
+er lässt sich nur löschen.
 
 ## Ausprobieren
 
@@ -54,10 +69,10 @@ Die Datenbank liegt im Docker-Volume `daten`. Sie entsteht beim ersten Start aut
 - Die Seiten kommen ohne JavaScript aus, der Browser blockiert es zusätzlich.
 - Änderungen, Löschungen und Exporte der Admins stehen im Protokoll unter „Daten“.
 
-Tests: `python -m unittest discover tests`
+Tests (brauchen zusätzlich `pip install pypdf`): `python -m unittest discover tests`
 
 ## Datenschutz
 
 Vor dem Start mit Schulleitung und Datenschutzbeauftragten klären. Hinweise zu Schülern sachlich
 formulieren: Betroffene haben ein Auskunftsrecht (Art. 15 DSGVO). Nach den Projekttagen unter
-„Daten“ alle Schülerdaten löschen, ebenso Exporte und Backups.
+„Daten“ alle Schülerdaten samt gespeicherten Ständen löschen, ebenso heruntergeladene Exporte und Backups.

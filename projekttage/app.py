@@ -5,11 +5,9 @@ Befehle (auf dem Server auszuführen):
   python app.py admin-entfernen <email>   Admin löschen und sofort abmelden
   python app.py testserver                Lokaler Testlauf, Codes erscheinen in der Konsole
 """
-import csv
 import getpass
 import hashlib
 import hmac
-import io
 import os
 import re
 import secrets
@@ -26,9 +24,13 @@ from zoneinfo import ZoneInfo
 
 from flask import (Flask, Response, abort, current_app, flash, g, redirect,
                    render_template, request, session, url_for)
+from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import SecurityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from dokumente import csv_datei, pdf_datei
+from einteilung import SCHWIERIG_AB, empfehlen, jahrgang
 
 TZ = ZoneInfo("Europe/Berlin")
 PLAETZE = 5
@@ -56,7 +58,8 @@ CREATE TABLE IF NOT EXISTS admins(
 CREATE TABLE IF NOT EXISTS projekte(
   id INTEGER PRIMARY KEY, titel TEXT NOT NULL, kurz TEXT NOT NULL, beschreibung TEXT NOT NULL,
   leitung TEXT NOT NULL, ort TEXT NOT NULL, mitbringen TEXT NOT NULL,
-  plaetze INTEGER NOT NULL, aktiv INTEGER NOT NULL DEFAULT 1);
+  plaetze INTEGER NOT NULL, aktiv INTEGER NOT NULL DEFAULT 1,
+  schwierigkeit INTEGER NOT NULL DEFAULT 1 CHECK(schwierigkeit BETWEEN 1 AND 5));
 CREATE TABLE IF NOT EXISTS wahlen(
   schueler_id INTEGER NOT NULL REFERENCES schueler(id) ON DELETE CASCADE,
   rang INTEGER NOT NULL CHECK(rang BETWEEN 1 AND 5),
@@ -77,6 +80,15 @@ CREATE TABLE IF NOT EXISTS drossel(schluessel TEXT NOT NULL, zeit INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS drossel_idx ON drossel(schluessel, zeit);
 CREATE TABLE IF NOT EXISTS protokoll(
   id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, admin TEXT NOT NULL, aktion TEXT NOT NULL);
+-- admin ist leer, solange der Platz nur eine Empfehlung des Programms ist
+CREATE TABLE IF NOT EXISTS einteilung(
+  schueler_id INTEGER PRIMARY KEY REFERENCES schueler(id) ON DELETE CASCADE,
+  projekt_id INTEGER REFERENCES projekte(id) ON DELETE RESTRICT, admin TEXT);
+CREATE TABLE IF NOT EXISTS staende(
+  id INTEGER PRIMARY KEY, zeit INTEGER NOT NULL, admin TEXT NOT NULL, name TEXT NOT NULL,
+  pdf BLOB NOT NULL, csv BLOB NOT NULL);
+CREATE TRIGGER IF NOT EXISTS staende_fest BEFORE UPDATE ON staende
+  BEGIN SELECT RAISE(ABORT, 'Gespeicherte Stände sind unveränderlich'); END;
 """
 
 
@@ -295,7 +307,7 @@ def create_app(env=None, testmodus=False):
     app.config.update(konfiguration(os.environ if env is None else env))
     app.config.update(
         TESTMODUS=testmodus, TESTMAILS=[],
-        MAX_CONTENT_LENGTH=64 * 1024,
+        MAX_CONTENT_LENGTH=256 * 1024,
         SESSION_COOKIE_NAME="projekttage" if testmodus else "__Host-projekttage",
         SESSION_COOKIE_SECURE=not testmodus, SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_PATH="/")
@@ -318,6 +330,11 @@ def create_app(env=None, testmodus=False):
     con = verbinden(cfg["DATENBANK"])
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    con.execute("BEGIN IMMEDIATE")  # ältere Datenbanken ergänzen
+    if "schwierigkeit" not in [z["name"] for z in con.execute("PRAGMA table_info(projekte)")]:
+        con.execute("ALTER TABLE projekte ADD COLUMN schwierigkeit INTEGER NOT NULL DEFAULT 1 "
+                    "CHECK(schwierigkeit BETWEEN 1 AND 5)")
+    con.execute("COMMIT")
     con.close()
 
     @app.teardown_appcontext
@@ -551,10 +568,77 @@ def schuelerliste(a):
     return zeilen
 
 
-def csv_zelle(wert):
-    """Verhindert, dass Excel Eingaben als Formel ausführt."""
-    wert = "" if wert is None else str(wert)
-    return "'" + wert if wert[:1] in ("=", "+", "-", "@", "\t", "\r") else wert
+def datei(inhalt, name, art):
+    typ = {"pdf": "application/pdf", "csv": "text/csv; charset=utf-8"}[art]
+    return Response(inhalt, content_type=typ,
+                    headers={"Content-Disposition": f"attachment; filename={name}.{art}"})
+
+
+# ---------- Einteilung ----------
+
+def empfehlung_berechnen(con):
+    """Verteilt alle, die kein Admin fest eingeteilt hat, und speichert das Ergebnis."""
+    con.execute("DELETE FROM einteilung WHERE admin IS NULL")
+    fest = {z["schueler_id"]: z["projekt_id"] for z in con.execute("SELECT * FROM einteilung")}
+    projekte = {z["id"]: {"frei": z["plaetze"], "schwierigkeit": z["schwierigkeit"]}
+                for z in con.execute("SELECT * FROM projekte WHERE aktiv=1")}
+    for pid in fest.values():
+        if pid in projekte:
+            projekte[pid]["frei"] -= 1
+    gesperrt = {(z["schueler_id"], z["projekt_id"]) for z in con.execute(
+        "SELECT schueler_id, projekt_id FROM hinweise WHERE art='ungeeignet'")}
+    # Das Los hängt fest an der Person: Neu berechnen würfelt nicht neu.
+    schueler = {z["id"]: {"jahrgang": jahrgang(z["klasse"]), "wuensche": [], "los": mac(f"los:{z['email']}")}
+                for z in con.execute("SELECT * FROM schueler WHERE name IS NOT NULL") if z["id"] not in fest}
+    for w in con.execute("SELECT * FROM wahlen ORDER BY rang"):
+        sid, pid = w["schueler_id"], w["projekt_id"]
+        if sid in schueler and (sid, pid) not in gesperrt and (sid, None) not in gesperrt:
+            schueler[sid]["wuensche"].append(pid)
+    ergebnis = empfehlen(schueler, projekte)
+    con.executemany("INSERT INTO einteilung VALUES(?,?,NULL)", ergebnis.items())
+    return ergebnis
+
+
+def einteilung_laden():
+    """Projekte mit ihren Schülern und alle Schüler mit Projekt und Wunschnummer."""
+    projekte = [dict(p, schueler=[]) for p in db().execute("SELECT * FROM projekte ORDER BY titel COLLATE NOCASE")]
+    nach_id = {p["id"]: p for p in projekte}
+    ein = {z["schueler_id"]: z for z in db().execute("SELECT * FROM einteilung")}
+    zeilen = schuelerliste(MultiDict())
+    for z in zeilen:
+        e = ein.get(z["id"])
+        z["projekt_id"] = e["projekt_id"] if e else None
+        z["fest"] = e["admin"] if e else None
+        z["projekt"] = nach_id.get(z["projekt_id"])
+        z["wunsch"] = next((r for r, w in z["wahl"].items() if w["projekt_id"] == z["projekt_id"]), None)
+        if z["projekt"]:
+            z["projekt"]["schueler"].append(z)
+    return projekte, zeilen
+
+
+def einteilung_dateien(name):
+    """PDF ohne E-Mails und Hinweise, damit es ausgehängt werden kann. Die CSV enthält die E-Mails."""
+    projekte, zeilen = einteilung_laden()
+    projekte = [p for p in projekte if p["aktiv"] or p["schueler"]]
+    ohne = [z for z in zeilen if not z["projekt"]]
+    abschnitte = [("Einteilung der Projekttage", f"{name}, {len(zeilen)} Schüler, davon {len(ohne)} ohne Projekt",
+                   ["Projekt", "Leitung", "Ort", "Schwierigkeit", "Belegt"],
+                   [[p["titel"], p["leitung"], p["ort"], f"{p['schwierigkeit']} von 5",
+                     f"{len(p['schueler'])} von {p['plaetze']}"] for p in projekte], [4, 3, 3, 2.7, 2])]
+    for p in projekte:
+        if not p["schueler"]:
+            continue
+        abschnitte.append((p["titel"], f"Leitung: {p['leitung']}" + (f", Ort: {p['ort']}" if p["ort"] else ""),
+                           ["Nr.", "Name", "Klasse"],
+                           [[i, z["name"], z["klasse"]] for i, z in enumerate(p["schueler"], 1)], [1, 7, 2]))
+    if ohne:
+        abschnitte.append(("Ohne Projekt", "Diese Schüler sind noch nicht eingeteilt.", ["Nr.", "Name", "Klasse"],
+                           [[i, z["name"] or z["email"], z["klasse"]] for i, z in enumerate(ohne, 1)], [1, 7, 2]))
+    fuss = f"{current_app.config['SCHULE']}, Stand {zeit_text(jetzt())}"
+    tabelle = csv_datei(["Name", "Klasse", "E-Mail", "Projekt", "Wunsch", "Eingeteilt von"],
+                        [[z["name"], z["klasse"], z["email"], z["projekt"]["titel"] if z["projekt"] else "",
+                          z["wunsch"], "Admin" if z["fest"] else "Programm" if z["projekt"] else ""] for z in zeilen])
+    return pdf_datei(fuss, abschnitte), tabelle
 
 
 def admin_routen(app):
@@ -590,23 +674,98 @@ def admin_routen(app):
                                klassen=klassen, a=a, filter_=filter_, sort=a.get("sort", "klasse"),
                                ab=a.get("ab") == "1")
 
-    @app.get("/admin/export.csv")
+    @app.get("/admin/export.<any(csv,pdf):art>")
     @nur("admin")
-    def export():
-        aus = io.StringIO()
-        w = csv.writer(aus, delimiter=";")
-        w.writerow(["Name", "Klasse", "E-Mail"] + [f"Wahl {r}" for r in range(1, PLAETZE + 1)] + ["Hinweise", "Geändert"])
-        zeilen = schuelerliste(request.args)
-        for z in zeilen:
+    def export(art):
+        kopf = ["Name", "Klasse", "E-Mail"] + [f"Wahl {r}" for r in range(1, PLAETZE + 1)] + ["Hinweise"]
+        liste = []
+        for z in schuelerliste(request.args):
             hinweise = " | ".join(HINWEISE[h["art"]] + (f" ({h['titel']})" if h["titel"] else "") +
                                   (f": {h['notiz']}" if h["notiz"] else "") for h in z["hinweise"])
-            w.writerow([csv_zelle(v) for v in
-                        [z["name"], z["klasse"], z["email"]] +
-                        [z["wahl"][r]["titel"] if r in z["wahl"] else "" for r in range(1, PLAETZE + 1)] +
-                        [hinweise, zeit_text(z["geaendert"])]])
-        protokoll(f"Liste exportiert ({len(zeilen)} Zeilen)")
-        return Response("\ufeff" + aus.getvalue(), mimetype="text/csv",
-                        headers={"Content-Disposition": "attachment; filename=projektwahl.csv"})
+            liste.append([z["name"], z["klasse"], z["email"]] +
+                         [z["wahl"][r]["titel"] if r in z["wahl"] else "" for r in range(1, PLAETZE + 1)] + [hinweise])
+        protokoll(f"Schülerliste als {art.upper()} exportiert ({len(liste)} Zeilen)")
+        if art == "csv":
+            return datei(csv_datei(kopf, liste), "projektwahl", art)
+        fuss = f"{app.config['SCHULE']}, Stand {zeit_text(jetzt())}, vertraulich"
+        return datei(pdf_datei(fuss, [("Projektwahl", f"{len(liste)} Schüler", kopf, liste,
+                                       [3, 1.3, 4, 2.3, 2.3, 2.3, 2.3, 2.3, 3])], quer=True), "projektwahl", art)
+
+    @app.route("/admin/einteilung", methods=["GET", "POST"])
+    @nur("admin")
+    def einteilung():
+        if request.method == "POST":
+            geaendert = 0
+            with transaktion() as con:
+                gueltig = {z["id"] for z in con.execute("SELECT id FROM projekte")}
+                bekannt = {z["id"] for z in con.execute("SELECT id FROM schueler")}
+                for feldname, neu in request.form.items():
+                    # Nur was dieser Admin wirklich umgestellt hat, wird gespeichert.
+                    if not re.fullmatch(r"p\d{1,12}", feldname) or neu == request.form.get("a" + feldname[1:]):
+                        continue
+                    sid = int(feldname[1:])
+                    if sid not in bekannt:
+                        continue
+                    con.execute("DELETE FROM einteilung WHERE schueler_id=?", (sid,))
+                    if neu != "programm":
+                        pid = int(neu) if neu.isdecimal() and len(neu) < 13 else None
+                        if neu != "kein" and pid not in gueltig:
+                            abort(400, "Dieses Projekt gibt es nicht mehr.")
+                        con.execute("INSERT INTO einteilung VALUES(?,?,?)", (sid, pid, g.konto["email"]))
+                    geaendert += 1
+                if geaendert:
+                    protokoll(f"Einteilung von Hand geändert ({geaendert} Schüler)")
+            flash(f"{geaendert} Änderungen gespeichert." if geaendert != 1 else "1 Änderung gespeichert.", "ok")
+            return redirect(url_for("einteilung", **request.args))
+        projekte, zeilen = einteilung_laden()
+        zahlen = {r: sum(z["wunsch"] == r for z in zeilen) for r in range(1, PLAETZE + 1)}
+        ohne = sum(not z["projekt"] for z in zeilen)
+        a = request.args
+        if a.get("projekt") == "ohne":
+            sicht = [z for z in zeilen if not z["projekt"]]
+        elif pid := a.get("projekt", type=int):
+            sicht = [z for z in zeilen if z["projekt_id"] == pid]
+        else:
+            sicht = zeilen
+        staende = db().execute("SELECT id,zeit,admin,name FROM staende ORDER BY id DESC").fetchall()
+        berechnet = db().execute("SELECT count(*) FROM einteilung").fetchone()[0]
+        return render_template("admin/einteilung.html", projekte=projekte, zeilen=sicht, gesamt=len(zeilen), ohne=ohne,
+                               zahlen=zahlen, staende=staende, a=a, berechnet=berechnet, ab=SCHWIERIG_AB)
+
+    @app.post("/admin/einteilung/empfehlen")
+    @nur("admin")
+    def einteilung_empfehlen():
+        with transaktion() as con:
+            ergebnis = empfehlung_berechnen(con)
+            protokoll(f"Empfehlung berechnet ({len(ergebnis)} Schüler)")
+        flash("Empfehlung berechnet. Von Hand eingeteilte Schüler sind geblieben, wo sie waren.", "ok")
+        return redirect(url_for("einteilung"))
+
+    @app.post("/admin/stand/neu")
+    @nur("admin")
+    def stand_neu():
+        name = feld("name", 80)
+        pdf, tabelle = einteilung_dateien(name)
+        db().execute("INSERT INTO staende(zeit,admin,name,pdf,csv) VALUES(?,?,?,?,?)",
+                     (jetzt(), g.konto["email"], name, pdf, tabelle))
+        protokoll(f"Stand gespeichert: {name}")
+        flash("Stand gespeichert. Er bleibt so, auch wenn du die Einteilung später änderst.", "ok")
+        return redirect(url_for("einteilung"))
+
+    @app.get("/admin/stand/<int:nr>.<any(csv,pdf):art>")
+    @nur("admin")
+    def stand(nr, art):
+        z = db().execute(f"SELECT {art} FROM staende WHERE id=?", (nr,)).fetchone() or abort(404)
+        protokoll(f"Stand-Nr. {nr} als {art.upper()} geladen")
+        return datei(z[0], f"einteilung-{nr}", art)
+
+    @app.post("/admin/stand/<int:nr>/loeschen")
+    @nur("admin")
+    def stand_weg(nr):
+        db().execute("DELETE FROM staende WHERE id=?", (nr,))
+        protokoll(f"Stand-Nr. {nr} gelöscht")
+        flash("Stand gelöscht.", "ok")
+        return redirect(url_for("einteilung"))
 
     @app.get("/admin/schueler/<int:sid>")
     @nur("admin")
@@ -650,8 +809,22 @@ def admin_routen(app):
             con.execute("DELETE FROM sitzungen WHERE art='schueler' AND konto_id=?", (sid,))
             con.execute("DELETE FROM schueler WHERE id=?", (sid,))
             protokoll(f"Schüler-Nr. {sid} gelöscht")
-        flash("Alle Daten dieser Person wurden gelöscht.", "ok")
+        staende = db().execute("SELECT count(*) FROM staende").fetchone()[0]
+        flash("Die Person wurde gelöscht." + (" In gespeicherten Ständen steht ihr Name noch. "
+              "Lösche diese Stände bei Bedarf unter „Einteilung“." if staende else ""), "ok")
         return redirect(url_for("admin"))
+
+    @app.get("/admin/projekte.<any(csv,pdf):art>")
+    @nur("admin")
+    def projekte_export(art):
+        kopf = ["Projekt", "Leitung", "Ort", "Schwierigkeit", "Max. Schüler", "Mitbringen"]
+        liste = [[p["titel"], p["leitung"], p["ort"], p["schwierigkeit"], p["plaetze"], p["mitbringen"]]
+                 for p in db().execute("SELECT * FROM projekte ORDER BY titel COLLATE NOCASE")]
+        if art == "csv":
+            return datei(csv_datei(kopf, liste), "projekte", art)
+        fuss = f"{app.config['SCHULE']}, Stand {zeit_text(jetzt())}"
+        return datei(pdf_datei(fuss, [("Projekte", f"{len(liste)} Projekte", kopf, liste, [4, 3, 3, 2.2, 2.2, 4])], quer=True),
+                     "projekte", art)
 
     @app.get("/admin/projekte")
     @nur("admin")
@@ -671,16 +844,19 @@ def admin_routen(app):
         if request.method == "POST":
             plaetze = request.form.get("plaetze", type=int)
             if not plaetze or not 1 <= plaetze <= 999:
-                abort(400, "Bitte gib eine Platzzahl zwischen 1 und 999 an.")
+                abort(400, "Bitte gib eine Schüleranzahl zwischen 1 und 999 an.")
+            stufe = request.form.get("schwierigkeit", type=int)
+            if stufe not in range(1, 6):
+                abort(400, "Bitte wähle einen Schwierigkeitsgrad von 1 bis 5.")
             werte = (feld("titel", 100), feld("kurz", 160), feld("beschreibung", 4000, mehrzeilig=True),
                      feld("leitung", 100), feld("ort", 100, pflicht=False),
-                     feld("mitbringen", 300, pflicht=False), plaetze, int(request.form.get("aktiv") == "ja"))
+                     feld("mitbringen", 300, pflicht=False), plaetze, int(request.form.get("aktiv") == "ja"), stufe)
             if pid:
                 db().execute("UPDATE projekte SET titel=?,kurz=?,beschreibung=?,leitung=?,ort=?,mitbringen=?,"
-                             "plaetze=?,aktiv=? WHERE id=?", werte + (pid,))
+                             "plaetze=?,aktiv=?,schwierigkeit=? WHERE id=?", werte + (pid,))
             else:
-                db().execute("INSERT INTO projekte(titel,kurz,beschreibung,leitung,ort,mitbringen,plaetze,aktiv) "
-                             "VALUES(?,?,?,?,?,?,?,?)", werte)
+                db().execute("INSERT INTO projekte(titel,kurz,beschreibung,leitung,ort,mitbringen,plaetze,aktiv,"
+                             "schwierigkeit) VALUES(?,?,?,?,?,?,?,?,?)", werte)
             protokoll(f"Projekt gespeichert: {werte[0]}")
             flash("Projekt gespeichert.", "ok")
             return redirect(url_for("admin_projekte"))
@@ -694,7 +870,7 @@ def admin_routen(app):
             protokoll(f"Projekt-Nr. {pid} gelöscht")
             flash("Projekt gelöscht.", "ok")
         except sqlite3.IntegrityError:
-            flash("Das Projekt wurde schon gewählt und kann nicht gelöscht werden. Du kannst es ausblenden.", "fehler")
+            flash("Das Projekt wurde schon gewählt oder eingeteilt und kann nicht gelöscht werden. Du kannst es ausblenden.", "fehler")
         return redirect(url_for("admin_projekte"))
 
     @app.route("/admin/daten", methods=["GET", "POST"])
@@ -708,9 +884,10 @@ def admin_routen(app):
                     con.execute("DELETE FROM sitzungen WHERE art='schueler'")
                     con.execute("DELETE FROM codes WHERE art='schueler'")
                     con.execute("DELETE FROM schueler")
+                    con.execute("DELETE FROM staende")
                     protokoll("Alle Schülerdaten gelöscht")
                 db().execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                flash("Alle Schülerdaten wurden gelöscht. Die Projekte sind noch da.", "ok")
+                flash("Alle Schülerdaten und gespeicherten Stände wurden gelöscht. Die Projekte sind noch da.", "ok")
             return redirect(url_for("admin_daten"))
         log = db().execute("SELECT * FROM protokoll ORDER BY id DESC LIMIT 200").fetchall()
         return render_template("admin/daten.html", log=log)

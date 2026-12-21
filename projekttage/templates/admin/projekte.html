@@ -1,11 +1,11 @@
 {% extends "base.html" %}{% block titel %}Projekte{% endblock %}
 {% block inhalt %}
 <h1>Projekte</h1>
-<p><a class="knopf" href="{{ url_for('admin_projekt') }}">Neues Projekt</a></p>
+<p><a class="knopf" href="{{ url_for('admin_projekt') }}">Neues Projekt</a> <span class="export">Speichern als <a href="{{ url_for('projekte_export', art='pdf') }}">PDF</a> <a href="{{ url_for('projekte_export', art='csv') }}">Tabelle</a></span></p>
 <div class="tabelle"><table>
-<thead><tr><th>Projekt</th><th>Leitung</th><th>Ort</th><th class="zahl">Plätze</th><th class="zahl">Erstwahl</th><th class="zahl">In einer Top {{ PLAETZE }}</th><th>Status</th></tr></thead>
-<tbody>{% for p in projekte %}<tr><td><a href="{{ url_for('admin_projekt', pid=p.id) }}">{{ p.titel }}</a></td><td>{{ p.leitung }}</td><td>{{ p.ort }}</td><td class="zahl">{{ p.plaetze }}</td>
+<thead><tr><th>Projekt</th><th>Leitung</th><th>Ort</th><th class="zahl">Schwierigkeit</th><th class="zahl">Max. Schüler</th><th class="zahl">Erstwahl</th><th class="zahl">In einer Top {{ PLAETZE }}</th><th>Status</th></tr></thead>
+<tbody>{% for p in projekte %}<tr><td><a href="{{ url_for('admin_projekt', pid=p.id) }}">{{ p.titel }}</a></td><td>{{ p.leitung }}</td><td>{{ p.ort }}</td><td class="zahl">{{ p.schwierigkeit }}</td><td class="zahl">{{ p.plaetze }}</td>
 <td class="zahl {{ 'konflikt' if p.erst > p.plaetze }}">{{ p.erst }}</td><td class="zahl"><a href="{{ url_for('admin', projekt=p.id) }}">{{ p.gesamt }}</a></td><td>{{ 'Sichtbar' if p.aktiv else 'Ausgeblendet' }}</td></tr>
-{% else %}<tr><td colspan="7" class="leer">Lege das erste Projekt an, damit die Schüler wählen können.</td></tr>{% endfor %}</tbody>
+{% else %}<tr><td colspan="8" class="leer">Lege das erste Projekt an, damit die Schüler wählen können.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% endblock %}

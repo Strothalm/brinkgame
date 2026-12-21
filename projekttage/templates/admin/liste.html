@@ -13,7 +13,7 @@
   <label>Wahl<select name="status"><option value="">Alle</option><option value="fertig" {{ 'selected' if a.get('status') == 'fertig' }}>Vollständig</option><option value="offen" {{ 'selected' if a.get('status') == 'offen' }}>Unvollständig</option></select></label>
   <button>Filtern</button>
   {% if filter_ %}<a href="{{ url_for('admin') }}">Zurücksetzen</a>{% endif %}
-  <a class="export" href="{{ url_for('export', sort=sort, ab='1' if ab else None, **filter_) }}">Als Excel-Liste (CSV)</a>
+  <span class="export">Speichern als <a href="{{ url_for('export', art='pdf', sort=sort, ab='1' if ab else None, **filter_) }}">PDF</a> <a href="{{ url_for('export', art='csv', sort=sort, ab='1' if ab else None, **filter_) }}">Tabelle</a></span>
 </form>
 <div class="tabelle"><table>
 <thead><tr>{{ kopf('name', 'Name') }}{{ kopf('klasse', 'Klasse') }}{{ kopf('email', 'E-Mail') }}{% for r in range(1, PLAETZE + 1) %}{{ kopf('wahl%d' % r, 'Wahl %d' % r) }}{% endfor %}{{ kopf('hinweise', 'Hinweise') }}{{ kopf('geaendert', 'Geändert') }}</tr></thead>

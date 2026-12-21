@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titel %}Projekttage{% endblock %} · {{ cfg.SCHULE }}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -15,6 +16,7 @@
     {% if art == 'admin' %}
     <a href="{{ url_for('admin') }}">Schüler</a>
     <a href="{{ url_for('admin_projekte') }}">Projekte</a>
+    <a href="{{ url_for('einteilung') }}">Einteilung</a>
     <a href="{{ url_for('admin_daten') }}">Daten</a>
     {% elif konto.name %}
     <a href="{{ url_for('profil') }}">{{ konto.name }}, {{ konto.klasse }}</a>

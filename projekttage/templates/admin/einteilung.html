@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% block titel %}Einteilung{% endblock %}
+{% block inhalt %}
+<h1>Einteilung</h1>
+<div class="zweispaltig">
+<section class="kasten">
+  <h2>Empfehlung des Programms</h2>
+  <p>Jeder bekommt möglichst seinen höchsten Wunsch. Sind bei Projekten ab Stufe {{ ab }} zu viele Anfragen da, kommen ältere Jahrgänge zuerst. Bei den anderen entscheidet der höhere Wunsch, danach das Los.</p>
+  <p>Es ist nur ein Vorschlag. Was du von Hand einteilst, ändert das Programm nicht.</p>
+  <form method="post" action="{{ url_for('einteilung_empfehlen') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button>Empfehlung {{ 'neu ' if berechnet }}berechnen</button></form>
+</section>
+<section class="kasten">
+  <h2>Ergebnis</h2>
+  <dl class="zahlen">{% for r, n in zahlen.items() %}<div><dt>Wunsch {{ r }}</dt><dd>{{ n }}</dd></div>{% endfor %}<div><dt>Ohne Projekt</dt><dd class="{{ 'rot' if ohne }}">{{ ohne }}</dd></div></dl>
+  <p class="leise">Wenn viele ohne Projekt sind, gib mehr Plätze frei oder teile sie unten von Hand ein.</p>
+</section>
+</div>
+
+<h2>Projekte</h2>
+<div class="tabelle"><table><thead><tr><th>Projekt</th><th class="zahl">Schwierigkeit</th><th>Belegt</th><th class="zahl">Frei</th></tr></thead><tbody>
+{% for p in projekte %}{% set n = p.schueler|length %}<tr><td><a href="{{ url_for('einteilung', projekt=p.id) }}#schueler">{{ p.titel }}</a>{% if not p.aktiv %} (ausgeblendet){% endif %}</td><td class="zahl">{{ p.schwierigkeit }}</td>
+<td><meter min="0" max="{{ p.plaetze }}" value="{{ n }}"></meter> {{ n }} von {{ p.plaetze }}</td><td class="zahl {{ 'konflikt' if n > p.plaetze }}">{{ p.plaetze - n if n <= p.plaetze else '%d zu viel' % (n - p.plaetze) }}</td></tr>
+{% else %}<tr><td colspan="4" class="leer">Noch keine Projekte</td></tr>{% endfor %}</tbody></table></div>
+
+<h2 id="schueler">Schüler <small>{{ zeilen|length }} von {{ gesamt }}</small></h2>
+<form class="filter" method="get" action="{{ url_for('einteilung') }}#schueler">
+  <label>Anzeigen<select name="projekt"><option value="">Alle</option><option value="ohne" {{ 'selected' if a.get('projekt') == 'ohne' }}>Ohne Projekt</option>{% for p in projekte %}<option value="{{ p.id }}" {{ 'selected' if a.get('projekt') == p.id|string }}>{{ p.titel }}</option>{% endfor %}</select></label>
+  <button>Filtern</button>
+</form>
+{% if zeilen %}
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<div class="tabelle"><table><thead><tr><th>Name</th><th>Klasse</th><th>Eingeteilt in</th><th>Wunsch</th><th>Von</th><th>Hinweise</th></tr></thead><tbody>
+{% for z in zeilen %}{% set wert = 'programm' if not z.fest else (z.projekt_id or 'kein')|string %}
+<tr><td><a href="{{ url_for('admin_schueler', sid=z.id) }}">{{ z.name or z.email }}</a></td><td>{{ z.klasse or '' }}</td>
+<td><input type="hidden" name="a{{ z.id }}" value="{{ wert }}"><select name="p{{ z.id }}" aria-label="Projekt für {{ z.name or z.email }}">
+<option value="programm" {{ 'selected' if wert == 'programm' }}>{% if z.fest %}Programm entscheiden lassen{% else %}{{ z.projekt.titel if z.projekt else 'Ohne Projekt' }} (Vorschlag){% endif %}</option>
+{% for p in projekte %}<option value="{{ p.id }}" {{ 'selected' if wert == p.id|string }}>{{ p.titel }}</option>{% endfor %}<option value="kein" {{ 'selected' if wert == 'kein' }}>Kein Projekt</option></select></td>
+<td>{% if z.wunsch %}{{ z.wunsch }}{% elif z.projekt %}Nicht gewählt{% endif %}</td><td>{{ 'Admin' if z.fest else 'Programm' if z.projekt }}</td>
+<td>{% if z.projekt_id in z.konflikte %}<span class="hinweis ungeeignet">Für dieses Projekt nicht geeignet</span>{% elif z.hinweise %}{{ z.hinweise|length }}{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="leiste"><button>Änderungen speichern</button></p>
+</form>
+{% else %}<p class="leer">Hier ist niemand.</p>{% endif %}
+
+<h2>Als Datei festhalten</h2>
+<p>Ein gespeicherter Stand enthält die Einteilung als PDF und als Tabelle. Er verändert sich nicht mehr, auch wenn du später umplanst. Im PDF stehen nur Namen und Klassen, keine Hinweise.</p>
+<form class="filter" method="post" action="{{ url_for('stand_neu') }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+  <label>Name des Stands<input name="name" required maxlength="80" placeholder="Zum Beispiel: Endgültig"></label><button>Stand speichern</button></form>
+{% if staende %}<div class="tabelle"><table><thead><tr><th>Stand</th><th>Gespeichert</th><th>Von</th><th>Datei</th><th></th></tr></thead><tbody>
+{% for s in staende %}<tr><td>{{ s.name }}</td><td>{{ s.zeit|zeit }}</td><td>{{ s.admin }}</td><td><a href="{{ url_for('stand', nr=s.id, art='pdf') }}">PDF</a> <a href="{{ url_for('stand', nr=s.id, art='csv') }}">Tabelle</a></td>
+<td><details><summary>Löschen</summary><form method="post" action="{{ url_for('stand_weg', nr=s.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="gefahr">Endgültig löschen</button></form></details></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endblock %}

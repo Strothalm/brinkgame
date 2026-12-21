@@ -11,7 +11,9 @@
   <label>Leitung<input name="leitung" required maxlength="100" value="{{ p.leitung if p }}"></label>
   <label>Ort (optional)<input name="ort" maxlength="100" value="{{ p.ort if p }}"></label>
   <label>Mitbringen (optional)<input name="mitbringen" maxlength="300" value="{{ p.mitbringen if p }}"></label>
-  <label>Plätze<input type="number" name="plaetze" required min="1" max="999" value="{{ p.plaetze if p else 20 }}"></label>
+  <fieldset><legend>Schwierigkeitsgrad</legend><div class="stufen">{% for i in range(1, 6) %}<label><input type="radio" name="schwierigkeit" value="{{ i }}" required {{ 'checked' if p and p.schwierigkeit == i }}><span>{{ i }}</span></label>{% endfor %}</div>
+  <p class="leise">1 ist leicht, 5 ist sehr schwierig. Gibt es bei Stufe 4 und 5 zu viele Anfragen, schlägt das Programm zuerst ältere Jahrgänge vor.</p></fieldset>
+  <label>Maximale Schüleranzahl<input type="number" name="plaetze" required min="1" max="999" value="{{ p.plaetze if p else 20 }}"></label>
   <label class="haken"><input type="checkbox" name="aktiv" value="ja" {{ 'checked' if not p or p.aktiv }}> Für Schüler sichtbar</label>
   <button>Projekt speichern</button>
 </form>
