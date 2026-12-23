@@ -190,10 +190,46 @@ public final class PokerScreen extends Screen {
 		renderTransparentBackground(graphics);
 		graphics.fill(left, top, right, bottom, 0xF0151A18);
 		outline(graphics, left, top, right - left, bottom - top, 0xFF000000);
-		// Holzrand und Filz mit abgeschrägten Ecken.
-		table(graphics, left + 26, top + 32, right - 26, bottom - 66, 0xFF5B3A1E);
-		table(graphics, left + 30, top + 36, right - 30, bottom - 70, 0xFF1E6B3C);
-		table(graphics, left + 36, top + 42, right - 36, bottom - 76, 0xFF23794A);
+		int x0 = left + 20;
+		int y0 = top + 28;
+		int x1 = right - 20;
+		int y1 = bottom - 58;
+		oval(graphics, x0 + 2, y0 + 4, x1 + 2, y1 + 4, 0x70000000);
+		// Lederpolster, zur Mitte heller, dann Goldkante, Holzbahn, Goldkante und Filz mit Lichtkegel.
+		int[] rail = {0xFF1E100E, 0xFF33201C, 0xFF4A2A25, 0xFF63392F, 0xFF744338, 0xFF63392F, 0xFF4A2A25, 0xFF2B1714};
+		int inset = 0;
+		for (int color : rail) {
+			ovalInset(graphics, x0, y0, x1, y1, inset++, color);
+		}
+		ovalInset(graphics, x0, y0, x1, y1, inset, 0xFFD6A84A);
+		ovalInset(graphics, x0, y0, x1, y1, inset + 1, 0xFF6E4322);
+		ovalInset(graphics, x0, y0, x1, y1, inset + 3, 0xFF85532C);
+		ovalInset(graphics, x0, y0, x1, y1, inset + 6, 0xFFB98C38);
+		for (int i = 0; i < 9; i++) {
+			ovalInset(graphics, x0, y0, x1, y1, inset + 7 + i * 5, 0xFF000000 | 20 + i * 2 << 16 | 88 + i * 6 << 8 | 54 + i * 4);
+		}
+	}
+
+	private static void ovalInset(GuiGraphics graphics, int x0, int y0, int x1, int y1, int inset, int color) {
+		oval(graphics, x0 + inset, y0 + inset, x1 - inset, y1 - inset, color);
+	}
+
+	/** Rechteck, dessen linke und rechte Seite Halbkreise sind. */
+	private static void oval(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color) {
+		double radius = (y1 - y0) / 2.0;
+		int previous = -1;
+		int start = y0;
+		for (int y = y0; y <= y1; y++) {
+			double dy = y + 0.5 - (y0 + radius);
+			int cut = y == y1 ? -1 : (int) Math.round(radius - Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+			if (cut != previous) {
+				if (previous >= 0) {
+					graphics.fill(x0 + previous, start, x1 - previous, y, color);
+				}
+				previous = cut;
+				start = y;
+			}
+		}
 	}
 
 	private static void outline(GuiGraphics graphics, int x, int y, int w, int h, int color) {
@@ -201,15 +237,6 @@ public final class PokerScreen extends Screen {
 		graphics.fill(x, y + h - 1, x + w, y + h, color);
 		graphics.fill(x, y + 1, x + 1, y + h - 1, color);
 		graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, color);
-	}
-
-	private static void table(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color) {
-		int[] inset = {14, 10, 7, 5, 4, 3, 2, 2, 1, 1};
-		for (int i = 0; i < inset.length; i++) {
-			graphics.fill(x0 + inset[i], y0 + i, x1 - inset[i], y0 + i + 1, color);
-			graphics.fill(x0 + inset[i], y1 - i - 1, x1 - inset[i], y1 - i, color);
-		}
-		graphics.fill(x0, y0 + inset.length, x1, y1 - inset.length, color);
 	}
 
 	@Override
@@ -253,13 +280,13 @@ public final class PokerScreen extends Screen {
 	}
 
 	private int centerY() {
-		return top + 58 + Math.max(0, (bottom - top - 236) / 3);
+		return top + 65 + Math.max(0, (bottom - top - 236) / 3);
 	}
 
 	private void drawSeat(GuiGraphics graphics, int slot, int index, SeatView seat) {
 		int center = width / 2;
 		int spread = Math.min(BOX_W + 40, (right - left - BOX_W) / 2 - 2);
-		int sideY = centerY() + 5;
+		int sideY = centerY() - 2;
 		int lowerY = bottom - 112;
 		int x = switch (slot) {
 			case 1, 3 -> center - spread - BOX_W / 2;

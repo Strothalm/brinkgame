@@ -1,6 +1,7 @@
 {
   "block.brinkpoker.poker_table": "Poker Table",
   "brinkpoker.your_turn_far": "Your turn! Open the poker table.",
+  "brinkpoker.no_space": "The poker table needs 3 x 2 blocks of space",
   "brinkpoker.blinds": "Texas Hold'em  %s/%s",
   "brinkpoker.pot": "Pot: %s",
   "brinkpoker.waiting": "Waiting for players",

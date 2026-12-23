@@ -1,6 +1,7 @@
 {
   "block.brinkpoker.poker_table": "Pokertisch",
   "brinkpoker.your_turn_far": "Du bist am Zug! Öffne den Pokertisch.",
+  "brinkpoker.no_space": "Der Pokertisch braucht 3 x 2 Blöcke Platz",
   "brinkpoker.blinds": "Texas Hold'em  %s/%s",
   "brinkpoker.pot": "Pot: %s",
   "brinkpoker.waiting": "Warte auf Mitspieler",

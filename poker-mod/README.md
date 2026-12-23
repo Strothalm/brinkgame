@@ -7,7 +7,7 @@ Spielchips ohne Gegenwert.
 
 1. [Fabric Loader](https://fabricmc.net/use/installer/) für 1.21.10 installieren.
 2. [Fabric API](https://modrinth.com/mod/fabric-api/versions?g=1.21.10) für 1.21.10 in den Ordner `mods` legen.
-3. `brinkgame-poker-1.21.10-1.0.0.jar` dazulegen.
+3. `brinkgame-poker-1.21.10-1.1.0.jar` dazulegen.
 
 Im Mehrspieler brauchen der Server **und** alle, die mitspielen, die Mod.
 
@@ -16,6 +16,7 @@ Im Mehrspieler brauchen der Server **und** alle, die mitspielen, die Mod.
 Rezept: oben drei grüne Teppiche, in der Mitte drei beliebige Bretter, unten links und rechts ein Stock.
 Im Kreativmodus liegt der Pokertisch unter „Funktionale Blöcke“.
 
+- Der Tisch braucht 3 x 2 Blöcke Platz.
 - Rechtsklick auf den Tisch, dann **Platz nehmen**. Jeder startet mit 2000 Chips, Blinds sind 10/20.
 - Mit **+ Bot** und **- Bot** Gegner hinzufügen oder entfernen. Ab zwei Spielern geht es von selbst los.
 - Pro Zug sind 30 Sekunden Zeit. Danach wird geschoben oder gepasst, beim zweiten Mal in Folge steht man auf.

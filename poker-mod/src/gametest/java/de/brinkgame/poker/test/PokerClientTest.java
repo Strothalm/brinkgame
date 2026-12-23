@@ -1,12 +1,18 @@
 package de.brinkgame.poker.test;
 
 import de.brinkgame.poker.BrinkPoker;
+import de.brinkgame.poker.PokerTableBlockEntity;
 import de.brinkgame.poker.client.PokerScreen;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Stellt einen Tisch auf, setzt sich mit Bots hin und spielt über die echten Knöpfe. */
 public final class PokerClientTest implements FabricClientGameTest {
@@ -23,14 +29,30 @@ public final class PokerClientTest implements FabricClientGameTest {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getClientWorld().waitForChunksRender();
 			BlockPos pos = context.computeOnClient(client -> client.player.blockPosition().offset(0, 0, 2));
-			world.getServer().runOnServer(server -> server.overworld().setBlockAndUpdate(pos, BrinkPoker.TABLE.defaultBlockState()));
-			context.waitTicks(10);
-			context.runOnClient(client -> {
-				client.player.setYRot(0);
-				client.player.setXRot(25);
+			// Wie ein Spieler aufstellen: Gegenstand in die Hand, auf den Boden schauen, Rechtsklick.
+			world.getServer().runOnServer(server -> {
+				server.overworld().setDayTime(6000);
+				server.getPlayerList().getPlayers().getFirst().getInventory().setItem(0, new ItemStack(BrinkPoker.TABLE_ITEM));
 			});
-			context.waitTicks(5);
+			context.waitTicks(15);
+			look(context, 0, 40);
+			context.takeScreenshot("0-hand");
+			context.getInput().pressKey(options -> options.keyUse);
+			context.waitTicks(10);
+			look(context, 0, 25);
 			context.takeScreenshot("1-tisch");
+			BlockPos main = world.getServer().computeOnServer(server -> BlockPos.betweenClosedStream(new AABB(pos).inflate(3))
+					.filter(p -> server.overworld().getBlockEntity(p) instanceof PokerTableBlockEntity).findFirst().orElseThrow().immutable());
+			long parts = world.getServer().computeOnServer(server -> BlockPos.betweenClosedStream(new AABB(main).inflate(4))
+					.filter(p -> server.overworld().getBlockState(p).is(BrinkPoker.TABLE)).count());
+			if (parts != 6) {
+				throw new AssertionError("Tisch hat " + parts + " Teile");
+			}
+			view(context, world, main, 3.2, 2.2, 0.5, "1b-schraeg");
+			view(context, world, main, 0.5, 3.4, -1.2, "1c-oben");
+			view(context, world, main, -3, 0.2, -2.4, "1d-tief");
+			view(context, world, main, 0.5, 0, -1.6, "1e-zurueck");
+			look(context, 0, 25);
 
 			context.getInput().pressKey(options -> options.keyUse);
 			context.waitForScreen(PokerScreen.class);
@@ -81,17 +103,47 @@ public final class PokerClientTest implements FabricClientGameTest {
 			context.waitTicks(10);
 			context.takeScreenshot("6-aufgestanden");
 
-			// Abbauen: Tisch fällt als Gegenstand, die Oberfläche schließt sich.
-			world.getServer().runOnServer(server -> server.overworld().destroyBlock(pos, true));
+			// Ein Eckteil abbauen: Der ganze Tisch verschwindet, genau ein Gegenstand fällt, die Oberfläche schließt sich.
+			world.getServer().runOnServer(server -> server.overworld().destroyBlock(main.offset(1, 0, 1), true));
 			context.waitFor(client -> client.screen == null);
-			boolean dropped = world.getServer().computeOnServer(server -> server.overworld().getEntitiesOfClass(
-					net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(pos).inflate(4)).stream()
-					.anyMatch(item -> item.getItem().is(BrinkPoker.TABLE_ITEM)));
+			boolean dropped = world.getServer().computeOnServer(server -> {
+				AABB area = new AABB(main).inflate(5);
+				int items = server.overworld().getEntitiesOfClass(ItemEntity.class, area).stream()
+						.filter(item -> item.getItem().is(BrinkPoker.TABLE_ITEM)).mapToInt(item -> item.getItem().getCount()).sum();
+				int held = server.getPlayerList().getPlayers().getFirst().getInventory().countItem(BrinkPoker.TABLE_ITEM);
+				boolean gone = BlockPos.betweenClosedStream(area).noneMatch(p -> server.overworld().getBlockState(p).is(BrinkPoker.TABLE));
+				return gone && items + held == 1;
+			});
 			boolean recipe = world.getServer().computeOnServer(server -> server.getRecipeManager().byKey(
 					net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, BrinkPoker.id("poker_table"))).isPresent());
-			if (!dropped || !recipe || BrinkPoker.TABLE_ITEM == Items.AIR) {
+			if (!dropped || !recipe) {
 				throw new AssertionError("Drop: " + dropped + ", Rezept: " + recipe);
 			}
 		}
+	}
+
+	private static void look(ClientGameTestContext context, float yaw, float pitch) {
+		context.runOnClient(client -> {
+			client.player.setYRot(yaw);
+			client.player.setXRot(pitch);
+		});
+		context.waitTicks(5);
+	}
+
+	/** Stellt den Spieler relativ zum Tisch auf, richtet den Blick auf die Tischmitte und macht ein Bild. */
+	private static void view(ClientGameTestContext context, TestSingleplayerContext world, BlockPos main,
+			double dx, double dy, double dz, String name) {
+		Vec3 feet = new Vec3(main.getX() + dx, main.getY() + dy, main.getZ() + dz);
+		Vec3 aim = new Vec3(main.getX() + 0.5, main.getY() + 0.7, main.getZ() + 1).subtract(feet.add(0, 1.62, 0));
+		float yaw = (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
+		float pitch = (float) Math.toDegrees(-Math.atan2(aim.y, Math.hypot(aim.x, aim.z)));
+		world.getServer().runOnServer(server -> {
+			ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+			player.setNoGravity(dy > 0);
+			player.teleportTo(server.overworld(), feet.x, feet.y, feet.z, Set.of(), yaw, pitch, true);
+		});
+		context.runOnClient(client -> client.player.setNoGravity(dy > 0));
+		context.waitTicks(4);
+		context.takeScreenshot(name);
 	}
 }
