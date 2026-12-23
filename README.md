@@ -9,6 +9,7 @@ client/   Windows-App (Electron) und Web-Oberfläche
 server/   Spielserver (Node.js, WebSocket)
 deploy/   Docker-Dateien für den eigenen Server (Spielserver, TLS, TURN)
 tools/    Testlauf mit mehreren Clients, Icon-Erzeugung
+poker-mod/ Texas Hold'em als Fabric-Mod für Minecraft 1.21.10, siehe poker-mod/README.md
 ```
 
 ## 1. Die App bauen (Windows-exe)

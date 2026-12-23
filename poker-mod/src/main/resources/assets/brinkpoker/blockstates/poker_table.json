@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "brinkpoker:block/poker_table"
+    }
+  }
+}

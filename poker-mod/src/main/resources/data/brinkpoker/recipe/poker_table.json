@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "minecraft:green_carpet",
+    "P": "#minecraft:planks",
+    "S": "minecraft:stick"
+  },
+  "pattern": [
+    "CCC",
+    "PPP",
+    "S S"
+  ],
+  "result": {
+    "id": "brinkpoker:poker_table"
+  }
+}

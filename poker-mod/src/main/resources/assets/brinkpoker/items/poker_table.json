@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "brinkpoker:block/poker_table"
+  }
+}

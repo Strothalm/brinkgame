@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "brinkpoker",
+	"version": "${version}",
+	"name": "Brinkgame Poker",
+	"description": "Texas Hold'em am Pokertisch: bis zu acht Spieler oder Bots.",
+	"authors": ["Strothalm"],
+	"contact": {
+		"sources": "https://github.com/Strothalm/brinkgame"
+	},
+	"license": "All-Rights-Reserved",
+	"icon": "assets/brinkpoker/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["de.brinkgame.poker.BrinkPoker"],
+		"client": ["de.brinkgame.poker.client.BrinkPokerClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.17.3",
+		"minecraft": "1.21.10",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
